@@ -1306,7 +1306,7 @@ function App() {
     if (!liveMode) focusComposer()
 
     try {
-      const response = await fetch('http://localhost:5001/chat', {
+      const response = await fetch('https://grocermind-ai.onrender.com/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ message: userMessage, mode: selectedMode, language: selectedLanguage, history: historyPayload })
@@ -2382,7 +2382,7 @@ function App() {
                     <div className="setting-row"><div><strong>Appearance Mode</strong><span>Switch between Dark and Light</span></div><button className="feature-action" style={{ padding: '7px 13px', fontSize: 12 }} onClick={() => setDark(p => !p)}>{dark ? <Sun size={14} /> : <Moon size={14} />} {dark ? 'Light Mode' : 'Dark Mode'}</button></div>
                     <div className="setting-row"><div><strong>Language</strong><span>Current: {currentLang.label}</span></div><span className="setting-badge"><Globe size={13} /> {currentLang.short}</span></div>
                     <div className="setting-row"><div><strong>Always Speak Typed Replies</strong><span>Voice questions always reply by voice automatically</span></div><button className="copy-btn" onClick={() => setAutoSpeak(p => !p)}>{autoSpeak ? 'ON' : 'OFF'}</button></div>
-                    <div className="setting-row"><div><strong>Local AI Endpoint</strong><span>http://localhost:5001/chat</span></div><span className="setting-badge"><ShieldCheck size={13} /> Local</span></div>
+                    <div className="setting-row"><div><strong>Cloud AI Endpoint</strong><span>https://grocermind-ai.onrender.com/chat</span></div><span className="setting-badge"><ShieldCheck size={13} /> Live</span></div>
                     <div className="setting-row"><div><strong>Saved Conversations</strong><span>{chats.length} total ({archivedChats.length} archived)</span></div><button className="copy-btn" onClick={newChat}>New chat</button></div>
                   </div>
                 ) : (
