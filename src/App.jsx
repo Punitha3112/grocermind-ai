@@ -18,7 +18,7 @@ import OrderHistoryView from './components/OrderHistoryView'
 import AdminView from './components/AdminView'
 import './styles/storefront.css'
 
-const API_BASE = (import.meta.env.VITE_API_URL || 'http://localhost:5001').replace(/\/+$/, '')
+const API_BASE = (import.meta.env.VITE_API_URL || (import.meta.env.DEV ? 'http://localhost:5001' : '')).replace(/\/+$/, '')
 
 const FUNNY_GROCERY_LINES = [
   'Arguing with onions without crying',
@@ -1467,7 +1467,7 @@ function App() {
     if (!liveMode) focusComposer()
 
     try {
-      const response = await fetch(`${API_BASE}/chat`, {
+      const response = await fetch(`${API_BASE}/api/chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ message: userMessage, mode: selectedMode, language: selectedLanguage, history: historyPayload })
@@ -2591,7 +2591,7 @@ function App() {
                     <div className="setting-row"><div><strong>Appearance Mode</strong><span>Switch between Dark and Light</span></div><button className="feature-action" style={{ padding: '7px 13px', fontSize: 12 }} onClick={() => setDark(p => !p)}>{dark ? <Sun size={14} /> : <Moon size={14} />} {dark ? 'Light Mode' : 'Dark Mode'}</button></div>
                     <div className="setting-row"><div><strong>Language</strong><span>Current: {currentLang.label}</span></div><span className="setting-badge"><Globe size={13} /> {currentLang.short}</span></div>
                     <div className="setting-row"><div><strong>Always Speak Typed Replies</strong><span>Voice questions always reply by voice automatically</span></div><button className="copy-btn" onClick={() => setAutoSpeak(p => !p)}>{autoSpeak ? 'ON' : 'OFF'}</button></div>
-                    <div className="setting-row"><div><strong>AI Backend Endpoint</strong><span>{API_BASE}/chat</span></div><span className="setting-badge"><ShieldCheck size={13} /> {API_BASE.includes('localhost') || API_BASE.includes('127.0.0.1') ? 'Local' : 'Live'}</span></div>
+                    <div className="setting-row"><div><strong>AI Backend Endpoint</strong><span>{API_BASE || (typeof window !== 'undefined' ? window.location.origin : '')}/api/chat</span></div><span className="setting-badge"><ShieldCheck size={13} /> {!API_BASE || (!API_BASE.includes('localhost') && !API_BASE.includes('127.0.0.1')) ? 'Live' : 'Local'}</span></div>
                     <div className="setting-row"><div><strong>Saved Conversations</strong><span>{chats.length} total ({archivedChats.length} archived)</span></div><button className="copy-btn" onClick={newChat}>New chat</button></div>
                   </div>
                 ) : (

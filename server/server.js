@@ -158,13 +158,18 @@ function validateProductPayload(body, isUpdate = false) {
 // API KEY & MODEL CONFIG
 // ============================================
 
-if (!process.env.GROQ_API_KEY) {
-    throw new Error("GROQ_API_KEY is missing. Check your .env file.");
-}
+const IS_SERVERLESS = Boolean(process.env.VERCEL);
 
-const groq = new Groq({
-    apiKey: process.env.GROQ_API_KEY
-});
+let groqClient = null;
+function getGroq() {
+    if (!process.env.GROQ_API_KEY) {
+        throw new Error("GROQ_API_KEY is missing. Add it to your environment variables.");
+    }
+    if (!groqClient) {
+        groqClient = new Groq({ apiKey: process.env.GROQ_API_KEY });
+    }
+    return groqClient;
+}
 
 const SMART_MODEL = process.env.GROQ_SMART_MODEL || "openai/gpt-oss-120b";
 const FAST_MODEL = process.env.GROQ_FAST_MODEL || "openai/gpt-oss-20b";
@@ -202,6 +207,7 @@ function cloneMemorySafe(obj) {
 }
 
 function loadMemory() {
+    if (IS_SERVERLESS) return defaultMemory();
     try {
         if (!fs.existsSync(MEMORY_FILE)) return defaultMemory();
         const parsed = JSON.parse(fs.readFileSync(MEMORY_FILE, "utf8"));
@@ -234,10 +240,12 @@ async function syncMemoryFromNeon() {
                 budget: { ...defaultMemory().budget, ...(dbMemory.budget || {}) },
                 preferences: { ...defaultMemory().preferences, ...(dbMemory.preferences || {}) }
             };
-            try {
-                fs.writeFileSync(MEMORY_FILE, JSON.stringify(memory, null, 2), "utf8");
-            } catch (err) {
-                console.warn("[db] Could not mirror Neon memory to JSON:", err.message);
+            if (!IS_SERVERLESS) {
+                try {
+                    fs.writeFileSync(MEMORY_FILE, JSON.stringify(memory, null, 2), "utf8");
+                } catch (err) {
+                    console.warn("[db] Could not mirror Neon memory to JSON:", err.message);
+                }
             }
             console.log("[db] Hydrated memory from Neon (id=default)");
         } else {
@@ -255,10 +263,12 @@ function saveMemory() {
     memory.updatedAt = new Date().toISOString();
     const snapshot = cloneMemorySafe(memory);
 
-    try {
-        fs.writeFileSync(MEMORY_FILE, JSON.stringify(snapshot, null, 2), "utf8");
-    } catch (err) {
-        console.error("Failed to save memory to JSON:", err.message);
+    if (!IS_SERVERLESS) {
+        try {
+            fs.writeFileSync(MEMORY_FILE, JSON.stringify(snapshot, null, 2), "utf8");
+        } catch (err) {
+            console.error("Failed to save memory to JSON:", err.message);
+        }
     }
 
     dbWriteQueue = dbWriteQueue
@@ -270,6 +280,31 @@ function saveMemory() {
             console.error("[db] Failed to save memory to Neon:", err);
         });
 }
+
+let initPromise = null;
+function ensureDbReady() {
+    if (!initPromise) {
+        initPromise = syncMemoryFromNeon().then(ok => {
+            if (!ok) initPromise = null;
+            return ok;
+        }).catch(err => {
+            initPromise = null;
+            throw err;
+        });
+    }
+    return initPromise;
+}
+
+app.use(async (req, res, next) => {
+    if (req.path === "/health" || req.path === "/api/health") return next();
+    try {
+        await ensureDbReady();
+        next();
+    } catch (err) {
+        console.error("[init] DB init middleware error:", err);
+        res.status(500).json({ ok: false, error: "Database initialization failed." });
+    }
+});
 
 function getMemorySummary() {
     const estListTotal = memory.shoppingList.reduce(
@@ -768,6 +803,7 @@ LANGUAGE RULE (SELECTED LANGUAGE: ${language}):
 }
 
 async function createCompletionWithFallback(params, preferSmart = true) {
+    const groq = getGroq();
     const firstModel = preferSmart ? SMART_MODEL : FAST_MODEL;
     try {
         return await groq.chat.completions.create({ ...params, model: firstModel });
@@ -972,7 +1008,14 @@ async function runGroceryAgent({ userText, validHistory, selectedMode, selectedL
 // ============================================
 
 app.get(["/health", "/api/health"], (_req, res) => {
-    res.json({ ok: true, status: "online", time: new Date().toISOString() });
+    res.json({
+        ok: true,
+        status: "online",
+        runtime: IS_SERVERLESS ? "vercel-serverless" : "node",
+        dbConfigured: Boolean(process.env.DATABASE_URL),
+        groqConfigured: Boolean(process.env.GROQ_API_KEY),
+        time: new Date().toISOString()
+    });
 });
 
 app.get(["/memory", "/api/memory"], (_req, res) => {
@@ -1237,10 +1280,14 @@ app.post(["/chat", "/api/chat"], async (req, res) => {
 // ============================================
 
 async function startServer() {
-    await syncMemoryFromNeon();
+    await ensureDbReady();
     app.listen(PORT, () => {
         console.log(`Grovia server running on port ${PORT}`);
     });
 }
 
-startServer();
+if (!IS_SERVERLESS) {
+    startServer();
+}
+
+export default app;
