@@ -29,3 +29,7 @@ dist-ssr
 **/.env
 **/.env.*
 !.env.example
+!**/.env.example
+
+# Runtime memory snapshot (stored live in Neon Postgres)
+server/grovia-memory.json

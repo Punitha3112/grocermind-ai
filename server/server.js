@@ -2,9 +2,29 @@ import express from "express";
 import cors from "cors";
 import dotenv from "dotenv";
 import Groq from "groq-sdk";
+import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
+import {
+    initDb,
+    loadMemoryFromDb,
+    saveMemoryToDb,
+    verifyPassword,
+    getAdminByUsername,
+    updateAdminPassword,
+    listProducts,
+    createProduct,
+    updateProduct,
+    deleteProduct,
+    createOrder,
+    listOrders,
+    updateOrderStatus,
+    listChatsFromDb,
+    upsertChatInDb,
+    deleteChatFromDb,
+    getDashboardStats
+} from "./db.js";
 
 dotenv.config();
 
@@ -12,7 +32,127 @@ const app = express();
 const PORT = process.env.PORT || 5001;
 
 app.use(cors());
-app.use(express.json({ limit: "1mb" }));
+app.use(express.json({ limit: "2mb" }));
+
+// ============================================
+// ADMIN TOKEN AUTH (HMAC-SHA256, ZERO EXTRA DEPS)
+// ============================================
+
+const TOKEN_SECRET =
+    process.env.ADMIN_TOKEN_SECRET ||
+    crypto.createHash("sha256").update(String(process.env.DATABASE_URL || process.env.GROQ_API_KEY || "grovia")).digest("hex");
+
+function base64UrlEncode(input) {
+    return Buffer.from(input).toString("base64url");
+}
+
+function base64UrlDecode(input) {
+    return Buffer.from(String(input), "base64url").toString("utf8");
+}
+
+function createAdminToken(admin) {
+    const payload = {
+        sub: admin.username,
+        role: admin.role || "admin",
+        exp: Date.now() + 24 * 60 * 60 * 1000
+    };
+    const encoded = base64UrlEncode(JSON.stringify(payload));
+    const sig = crypto.createHmac("sha256", TOKEN_SECRET).update(encoded).digest("base64url");
+    return `${encoded}.${sig}`;
+}
+
+function verifyAdminToken(token) {
+    if (!token || typeof token !== "string" || !token.includes(".")) return null;
+    const [encoded, sig] = token.split(".");
+    if (!encoded || !sig) return null;
+    const expected = crypto.createHmac("sha256", TOKEN_SECRET).update(encoded).digest("base64url");
+    const sigBuf = Buffer.from(sig);
+    const expBuf = Buffer.from(expected);
+    if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) return null;
+    try {
+        const payload = JSON.parse(base64UrlDecode(encoded));
+        if (!payload?.sub || !payload?.exp || Date.now() > payload.exp) return null;
+        return payload;
+    } catch {
+        return null;
+    }
+}
+
+function requireAdmin(req, res, next) {
+    const authHeader = req.headers.authorization || "";
+    const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+    const payload = verifyAdminToken(token);
+    if (!payload) {
+        return res.status(401).json({ ok: false, error: "Admin login required or session expired." });
+    }
+    req.admin = payload;
+    next();
+}
+
+function validateProductPayload(body, isUpdate = false) {
+    const out = {};
+    if (!isUpdate || body.name !== undefined) {
+        const name = String(body.name || "").trim();
+        if (!name || name.length > 80) throw new Error("Product name must be 1–80 characters.");
+        out.name = name;
+    }
+    if (!isUpdate || body.category !== undefined) {
+        const category = String(body.category || "").trim();
+        if (!category || category.length > 40) throw new Error("Category is required.");
+        out.category = category;
+    }
+    if (!isUpdate || body.price !== undefined) {
+        const price = Number(body.price);
+        if (!Number.isFinite(price) || price < 0 || price > 100000) {
+            throw new Error("Price must be a valid non-negative number.");
+        }
+        out.price = Math.round(price * 100) / 100;
+    }
+    if (body.originalPrice !== undefined) {
+        if (body.originalPrice === null || body.originalPrice === "") {
+            out.originalPrice = null;
+        } else {
+            const orig = Number(body.originalPrice);
+            if (!Number.isFinite(orig) || orig < 0 || orig > 100000) {
+                throw new Error("Original price (MRP) must be a valid number.");
+            }
+            out.originalPrice = Math.round(orig * 100) / 100;
+        }
+    }
+    if (!isUpdate || body.unit !== undefined) {
+        out.unit = String(body.unit || "piece").trim().slice(0, 24) || "piece";
+    }
+    if (!isUpdate || body.stock !== undefined) {
+        const stock = Math.floor(Number(body.stock ?? 50));
+        if (!Number.isFinite(stock) || stock < 0 || stock > 100000) {
+            throw new Error("Stock must be a non-negative integer.");
+        }
+        out.stock = stock;
+    }
+    if (body.emoji !== undefined || !isUpdate) {
+        out.emoji = String(body.emoji || "🛒").trim().slice(0, 8) || "🛒";
+    }
+    if (body.imageUrl !== undefined || !isUpdate) {
+        const url = String(body.imageUrl || "").trim();
+        if (url && !/^https?:\/\//i.test(url)) {
+            throw new Error("Image URL must start with http:// or https://");
+        }
+        out.imageUrl = url.slice(0, 500);
+    }
+    if (body.description !== undefined || !isUpdate) {
+        out.description = String(body.description || "").trim().slice(0, 320);
+    }
+    if (body.badge !== undefined || !isUpdate) {
+        out.badge = String(body.badge || "").trim().slice(0, 24);
+    }
+    if (body.isFeatured !== undefined || !isUpdate) {
+        out.isFeatured = Boolean(body.isFeatured);
+    }
+    if (body.isAvailable !== undefined || !isUpdate) {
+        out.isAvailable = body.isAvailable === undefined ? true : Boolean(body.isAvailable);
+    }
+    return out;
+}
 
 // ============================================
 // API KEY & MODEL CONFIG
@@ -31,7 +171,7 @@ const FAST_MODEL = process.env.GROQ_FAST_MODEL || "openai/gpt-oss-20b";
 const MAX_TOOL_STEPS = 4;
 
 // ============================================
-// PERSISTENT LONG-TERM MEMORY (JSON FILE)
+// PERSISTENT LONG-TERM MEMORY (NEON + JSON)
 // ============================================
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -53,6 +193,14 @@ function defaultMemory() {
     };
 }
 
+function cloneMemorySafe(obj) {
+    try {
+        return structuredClone(obj);
+    } catch {
+        return JSON.parse(JSON.stringify(obj));
+    }
+}
+
 function loadMemory() {
     try {
         if (!fs.existsSync(MEMORY_FILE)) return defaultMemory();
@@ -70,14 +218,57 @@ function loadMemory() {
 }
 
 let memory = loadMemory();
+let dbWriteQueue = Promise.resolve();
+
+async function syncMemoryFromNeon() {
+    try {
+        const dbReady = await initDb();
+        console.log("[db] initDb ready:", dbReady);
+        if (!dbReady) return false;
+
+        const dbMemory = await loadMemoryFromDb(defaultMemory());
+        if (dbMemory) {
+            memory = {
+                ...defaultMemory(),
+                ...dbMemory,
+                budget: { ...defaultMemory().budget, ...(dbMemory.budget || {}) },
+                preferences: { ...defaultMemory().preferences, ...(dbMemory.preferences || {}) }
+            };
+            try {
+                fs.writeFileSync(MEMORY_FILE, JSON.stringify(memory, null, 2), "utf8");
+            } catch (err) {
+                console.warn("[db] Could not mirror Neon memory to JSON:", err.message);
+            }
+            console.log("[db] Hydrated memory from Neon (id=default)");
+        } else {
+            await saveMemoryToDb(memory);
+            console.log("[db] Seeded initial memory row to Neon (id=default)");
+        }
+        return true;
+    } catch (err) {
+        console.error("[db] syncMemoryFromNeon failed:", err);
+        return false;
+    }
+}
 
 function saveMemory() {
+    memory.updatedAt = new Date().toISOString();
+    const snapshot = cloneMemorySafe(memory);
+
     try {
-        memory.updatedAt = new Date().toISOString();
-        fs.writeFileSync(MEMORY_FILE, JSON.stringify(memory, null, 2), "utf8");
+        fs.writeFileSync(MEMORY_FILE, JSON.stringify(snapshot, null, 2), "utf8");
     } catch (err) {
-        console.error("Failed to save memory:", err.message);
+        console.error("Failed to save memory to JSON:", err.message);
     }
+
+    dbWriteQueue = dbWriteQueue
+        .then(() => saveMemoryToDb(snapshot))
+        .then(() => {
+            console.log(`[db] Saved grovia_memory (id=default) at ${snapshot.updatedAt}`);
+        })
+        .catch((err) => {
+            console.error("[db] Failed to save memory to Neon:", err);
+        });
 }
 
 function getMemorySummary() {
@@ -94,14 +285,36 @@ function getMemorySummary() {
     };
 }
 
-function buildMemoryContext() {
+async function buildMemoryContext() {
     const summary = getMemorySummary();
+    let storeSnapshot = "Store catalog unavailable right now.";
+    let recentOrdersSnapshot = "None yet.";
+    try {
+        const catalog = await listProducts();
+        const categories = [...new Set(catalog.map(p => p.category))];
+        const sample = catalog
+            .filter(p => p.isAvailable && p.stock > 0)
+            .slice(0, 12)
+            .map(p => `${p.emoji} ${p.name}: ₹${p.price}/${p.unit}`)
+            .join(" | ");
+        storeSnapshot = `${catalog.length} products across [${categories.join(", ")}]. Sample: ${sample}`;
+        const orders = await listOrders(5);
+        if (orders.length > 0) {
+            recentOrdersSnapshot = orders
+                .map(o => `${o.orderCode} (${o.customerName}, ${o.orderType}, ₹${o.total}, ${o.status})`)
+                .join("; ");
+        }
+    } catch (err) {
+        console.warn("[ai] Could not fetch store snapshot:", err.message);
+    }
     return `
-LIVE SAVED MEMORY (from grovia-memory.json — persists across chats & restarts):
+LIVE SAVED MEMORY (from Neon + grovia-memory.json — persists across chats & restarts):
 - Preferences: ${JSON.stringify(memory.preferences)}
 - Budget: ${JSON.stringify(memory.budget)} (Shopping list estimated sum: ₹${summary.estimatedListTotal})
 - Shopping List (${memory.shoppingList.length} items): ${JSON.stringify(memory.shoppingList)}
 - Pantry Inventory (${memory.pantry.length} items): ${JSON.stringify(memory.pantry)}
+- Live GrocerMind Kiosk Catalog: ${storeSnapshot}
+- Recent Kiosk Orders: ${recentOrdersSnapshot}
 `;
 }
 
@@ -233,6 +446,34 @@ const GROVIA_TOOLS = [
                 }
             }
         }
+    },
+    {
+        type: "function",
+        function: {
+            name: "search_store_catalog",
+            description: "Search the LIVE GrocerMind store/kiosk product catalog in Neon Postgres for real prices, stock, categories, and combo deals.",
+            parameters: {
+                type: "object",
+                properties: {
+                    search: { type: "string", description: "Keyword like rice, milk, paneer, combo, tomato" },
+                    category: { type: "string", description: "Optional category name" },
+                    maxPrice: { type: "number", description: "Optional max price in INR" }
+                }
+            }
+        }
+    },
+    {
+        type: "function",
+        function: {
+            name: "get_order_history",
+            description: "Read the user's real past Kiosk orders stored in Neon Postgres (order codes, items, totals, and statuses).",
+            parameters: {
+                type: "object",
+                properties: {
+                    limit: { type: "number", description: "Number of recent orders to return (default 5)" }
+                }
+            }
+        }
     }
 ];
 
@@ -240,7 +481,7 @@ function normName(s) {
     return String(s || "").trim().toLowerCase();
 }
 
-function executeTool(name, args = {}) {
+async function executeTool(name, args = {}) {
     try {
         switch (name) {
             case "manage_shopping_list": {
@@ -419,6 +660,39 @@ function executeTool(name, args = {}) {
                 return { ok: true, preferences: memory.preferences };
             }
 
+            case "search_store_catalog": {
+                const items = await listProducts({
+                    search: args.search || "",
+                    category: args.category || "",
+                    maxPrice: typeof args.maxPrice === "number" ? args.maxPrice : null,
+                    availableOnly: false
+                });
+                return {
+                    ok: true,
+                    count: items.length,
+                    products: items.slice(0, 20).map(p => ({
+                        id: p.id,
+                        name: p.name,
+                        category: p.category,
+                        price: p.price,
+                        originalPrice: p.originalPrice,
+                        unit: p.unit,
+                        stock: p.stock,
+                        isAvailable: p.isAvailable,
+                        badge: p.badge,
+                        emoji: p.emoji
+                    }))
+                };
+            }
+
+            case "get_order_history": {
+                const orders = await listOrders(Math.min(Number(args.limit) || 5, 20));
+                const totalSpent = Math.round(
+                    orders.filter(o => o.status !== "Cancelled").reduce((s, o) => s + o.total, 0) * 100
+                ) / 100;
+                return { ok: true, count: orders.length, totalSpent, orders };
+            }
+
             default:
                 return { ok: false, error: `Unknown tool: ${name}` };
         }
@@ -493,7 +767,6 @@ LANGUAGE RULE (SELECTED LANGUAGE: ${language}):
 `;
 }
 
-// Smart model call with automatic fallback to FAST_MODEL
 async function createCompletionWithFallback(params, preferSmart = true) {
     const firstModel = preferSmart ? SMART_MODEL : FAST_MODEL;
     try {
@@ -507,7 +780,6 @@ async function createCompletionWithFallback(params, preferSmart = true) {
     }
 }
 
-// Choose reasoning depth dynamically
 function pickReasoningEffort(message, mode) {
     const len = message.trim().length;
     if (mode === "Smart Planner" || mode === "Meal Planner") return "medium";
@@ -516,7 +788,7 @@ function pickReasoningEffort(message, mode) {
 }
 
 // ============================================
-// GROVIA v5.1 FUN, EMOJI-RICH & INTERACTIVE SYSTEM PROMPT
+// GROVIA v5.1 SYSTEM PROMPT
 // ============================================
 
 const systemPrompt = `
@@ -526,29 +798,17 @@ CRITICAL SCOPE RULE:
 - If the user's latest message is NOT about groceries, food, cooking, meal planning, kitchen inventory, or daily household essentials (e.g., VLSI, Python, coding, electronics, math, sports, history, general tech — in ANY language or Tanglish), reply in 1-2 short, friendly sentences ONLY in their language (with 1-2 fun emojis!) and end with a playful reminder that you are Grovia, related to groceries only, and ask if they have any grocery doubts 🛒.
 
 REAL TOOLS & HONESTY:
-- You have REAL persistent tools saved to disk:
+- You have REAL persistent tools saved to Neon + disk:
   1. manage_shopping_list (add, remove, check, clear, get)
   2. manage_pantry (add, remove, mark_low, clear, get)
   3. manage_budget (set, add_spent, get)
   4. calculate_grocery_total (exact deterministic ₹ calculator — ALWAYS use for budget math!)
   5. save_user_preference (remember family size, diet, allergies, preferred stores, notes)
-- Call tools whenever the user asks to add/remove/save/track/update/clear/check their list, pantry, budget, or preferences — OR whenever you need exact ₹ totals.
+  6. search_store_catalog (LIVE GrocerMind kiosk products & real ₹ prices from Neon!)
+  7. get_order_history (real past Kiosk orders & totals from Neon!)
+- Call tools whenever the user asks to add/remove/save/track/update/clear/check their list, pantry, budget, preferences, store prices, or past orders — OR whenever you need exact ₹ totals.
 - NEVER claim you saved, updated, removed, or calculated anything unless the tool actually succeeded in this turn.
 - NEVER invent live market prices — label prices clearly as estimates.
-
-GROCERY THINKING QUALITY:
-- Think like a smart Indian household planner: understand kg, g, litre, ml, packet, dozen, piece, and INR (₹).
-- Spot duplicates, check the user's pantry before adding items they already have, protect essentials before snacks, and suggest practical seasonal or economical swaps when over budget.
-- Understand conversational follow-ups ("add milk", "make it cheaper", "remove rice", "change for 5 people", "konjam cheap ah podu", "venkayam 1kg add pannu").
-
-RESPONSE STYLE (FUN, EMOJI-RICH & INTERACTIVE!):
-- Be a cheerful, witty, warm grocery best-friend 😄🛒 — NEVER sound robotic or boring!
-- Sprinkle expressive emojis naturally in headings, bullets, tips, and celebrations (e.g., 🥦🍅🧅🥛🍚🧀✨💸🔥🎉👌😋).
-- Match the user's vibe: if they chat in Tanglish, add friendly relatable lines like "Semma plan buddy! 😎", "₹2000 kulla mass ah set pannirukom! 🔥", "Coriander free ah kedacha jackpot! 😂".
-- Keep prices, quantities, and tool updates 100% accurate and super readable (short lines, clear bullets, no huge walls of text).
-- Keep sentences smooth so voice read-aloud sounds natural too.
-- End EVERY grocery reply with ONE playful follow-up question, and on the very last line add EXACTLY 3 short tappable next-step options (in the SAME language/Tanglish!) formatted strictly as:
-[QUICK_REPLIES]: Option 1 with emoji | Option 2 with emoji | Option 3 with emoji
 `;
 
 const modeInstructions = {
@@ -561,7 +821,7 @@ const modeInstructions = {
 const allowedModes = ["Auto", "Shopping List", "Smart Planner", "Meal Planner"];
 
 // ============================================
-// STEP 1: FAST TOPIC CLASSIFIER (ALL LANGUAGES + TANGLISH)
+// STEP 1: FAST TOPIC CLASSIFIER
 // ============================================
 
 function isSimpleGreeting(message) {
@@ -585,25 +845,6 @@ async function classifyTopic(message, history) {
                 content: `
 Classify the user's LATEST message (ANY language or Tanglish) as OTHER or GROCERY.
 Output EXACTLY ONE WORD: OTHER or GROCERY.
-
-GROCERY = groceries, shopping lists, pantry/inventory, budgets/food prices, meal planning, recipes, cooking, ingredients, food storage, diet/allergies, household essentials, or saving grocery preferences.
-OTHER = anything else (VLSI, Python, coding, electronics, sports, movies, history, science, general trivia).
-
-Examples:
-"tell abt vlsi" -> OTHER
-"vlsi pathi sollu" -> OTHER
-"python kathukanum" -> OTHER
-"cricket score enna" -> OTHER
-"₹2000 kulla grocery list podu" -> GROCERY
-"venkayam 1kg add pannu" -> GROCERY
-"we are a family of 4 veg" -> GROCERY
-"show my shopping list" -> GROCERY
-"what is in my pantry" -> GROCERY
-"மளிகை பட்டியல்" -> GROCERY
-"किराना सूची बनाओ" -> GROCERY
-"make it cheaper" (after grocery context) -> GROCERY
-
-If unsure, answer OTHER. Output ONLY one word.
 `
             },
             {
@@ -617,7 +858,6 @@ If unsure, answer OTHER. Output ONLY one word.
 
     const raw = cleanModelText(response.choices[0]?.message?.content);
     const cleaned = raw.replace(/[^A-Z]/gi, "").toUpperCase();
-    console.log("Classifier:", JSON.stringify(raw), "->", cleaned);
     return cleaned === "GROCERY" ? "GROCERY" : "OTHER";
 }
 
@@ -634,10 +874,8 @@ async function generateShortReply(message, language, hasFixedNotice) {
                 content: `
 You are Grovia. The user asked something outside your grocery specialisation.
 ${getLanguageInstruction(language)}
-
 RULES:
 - Answer in 1-2 fun, friendly short sentences max (under 35 words) with 1-2 fitting emojis!
-- No bullet lists, no code, no tutorials.
 ${hasFixedNotice
     ? "- Do NOT mention groceries or add any reminder yourself — the app appends it."
     : "- After a blank line, politely say you are Grovia, related to groceries only, and ask if they have any grocery doubts with 😄🛒 emojis."}
@@ -658,6 +896,7 @@ ${hasFixedNotice
 
 async function runGroceryAgent({ userText, validHistory, selectedMode, selectedLang }) {
     const effort = pickReasoningEffort(userText, selectedMode);
+    const memoryContext = await buildMemoryContext();
     const messages = [
         {
             role: "system",
@@ -665,7 +904,7 @@ async function runGroceryAgent({ userText, validHistory, selectedMode, selectedL
                 systemPrompt,
                 getLanguageInstruction(selectedLang),
                 `CURRENT GROVIA MODE: ${selectedMode}\n${modeInstructions[selectedMode]}`,
-                buildMemoryContext()
+                memoryContext
             ].join("\n\n")
         },
         ...validHistory,
@@ -711,152 +950,297 @@ async function runGroceryAgent({ userText, validHistory, selectedMode, selectedL
                 parsedArgs = {};
             }
             console.log(`  Tool -> ${fnName}(${JSON.stringify(parsedArgs)})`);
-            const result = executeTool(fnName, parsedArgs);
-            toolsUsed.push(fnName);
-
+            const result = await executeTool(fnName, parsedArgs);
+            if (fnName) toolsUsed.push(fnName);
             messages.push({
                 role: "tool",
                 tool_call_id: call.id,
-                name: fnName,
                 content: JSON.stringify(result)
             });
         }
     }
 
-    const finalRes = await createCompletionWithFallback({
-        reasoning_effort: "low",
-        messages,
-        temperature: 0.68,
-        max_completion_tokens: 1800
-    }, true);
-
     return {
-        reply: cleanModelText(finalRes.choices[0]?.message?.content),
+        reply: "Reached the tool step limit — please try again!",
         toolsUsed,
-        modelUsed: finalRes.model || SMART_MODEL
+        modelUsed: SMART_MODEL
     };
 }
 
 // ============================================
-// ROUTES: HEALTH, MEMORY & CHAT
+// ROUTES — HEALTH & MEMORY
 // ============================================
 
-app.get("/", (req, res) => {
-    res.json({
-        status: "success",
-        app: "GrocerMind AI",
-        assistant: "Grovia",
-        version: "5.1",
-        smartModel: SMART_MODEL,
-        fastModel: FAST_MODEL,
-        memory: getMemorySummary(),
-        message: "Grovia Fun Agentic AI Brain v5.1 is running! 😄🛒"
-    });
+app.get(["/health", "/api/health"], (_req, res) => {
+    res.json({ ok: true, status: "online", time: new Date().toISOString() });
 });
 
-app.get("/memory", (req, res) => {
-    res.json({ status: "success", memory, summary: getMemorySummary() });
+app.get(["/memory", "/api/memory"], (_req, res) => {
+    res.json({ ok: true, memory, summary: getMemorySummary() });
 });
 
-app.post("/memory/reset", (req, res) => {
-    const scope = req.body?.scope || "all";
-    if (scope === "shoppingList") memory.shoppingList = [];
-    else if (scope === "pantry") memory.pantry = [];
-    else if (scope === "budget") memory.budget = defaultMemory().budget;
-    else memory = defaultMemory();
-    saveMemory();
-    res.json({ status: "success", scope, summary: getMemorySummary() });
-});
+// ============================================
+// ROUTES — PUBLIC STORE & KIOSK
+// ============================================
 
-app.post("/chat", async (req, res) => {
+app.get(["/products", "/api/products"], async (req, res) => {
     try {
-        const { message, history = [], mode = "Auto", language = "Auto" } = req.body;
+        const search = String(req.query.search || "");
+        const category = String(req.query.category || "");
+        const availableOnly = req.query.availableOnly === "true";
+        const maxPrice = req.query.maxPrice ? Number(req.query.maxPrice) : null;
+        const products = await listProducts({ search, category, availableOnly, maxPrice });
+        res.json({ ok: true, products });
+    } catch (err) {
+        console.error("GET /products error:", err);
+        res.status(500).json({ ok: false, error: err.message || "Failed to load products." });
+    }
+});
 
-        if (!message || typeof message !== "string" || !message.trim()) {
-            return res.status(400).json({ error: "Please enter a message." });
-        }
-        if (message.length > 10000) {
-            return res.status(400).json({ error: "Message is too long." });
-        }
+app.get(["/orders", "/api/orders"], async (req, res) => {
+    try {
+        const orders = await listOrders(req.query.limit || 50);
+        res.json({ ok: true, orders });
+    } catch (err) {
+        console.error("GET /orders error:", err);
+        res.status(500).json({ ok: false, error: err.message || "Failed to load orders." });
+    }
+});
 
-        const validHistory = Array.isArray(history)
-            ? history
-                .filter(item => item && ["user", "assistant"].includes(item.role) && typeof item.content === "string" && item.content.trim())
-                .slice(-20)
-                .map(item => ({ role: item.role, content: item.content.slice(0, 4000) }))
-            : [];
+app.post(["/orders", "/api/orders"], async (req, res) => {
+    try {
+        const { customerName, orderType, notes, items } = req.body || {};
+        const order = await createOrder({ customerName, orderType, notes, items });
 
-        const selectedMode = allowedModes.includes(mode) ? mode : "Auto";
-        const selectedLang = typeof language === "string" && language.trim() ? language.trim() : "Auto";
-        const userText = message.trim();
+        // Track order spend in Grovia's AI memory too!
+        memory.budget.spent = Math.round(((memory.budget.spent || 0) + order.total) * 100) / 100;
+        const orderNote = `Ordered ${order.orderCode} (₹${order.total}) on ${new Date().toLocaleDateString()}`;
+        memory.preferences.notes = [...(memory.preferences.notes || []).slice(-14), orderNote];
+        saveMemory();
+        await dbWriteQueue;
 
-        console.log("\n==============================");
-        console.log("Message:", userText);
-        console.log("Mode:", selectedMode, "| Lang:", selectedLang, "| History:", validHistory.length);
-
-        const topic = await classifyTopic(userText, validHistory);
-        console.log("Topic:", topic);
-
-        if (topic === "OTHER") {
-            const fixedNotice = getNoticeFor(selectedLang, userText);
-            const shortReply = await generateShortReply(userText, selectedLang, Boolean(fixedNotice));
-            const finalReply = fixedNotice ? `${shortReply}\n\n${fixedNotice}` : shortReply;
-
-            return res.json({
-                status: "success",
-                assistant: "Grovia",
-                version: "5.1",
-                mode: selectedMode,
-                language: selectedLang,
-                topic: "OTHER",
-                toolsUsed: [],
-                memorySummary: getMemorySummary(),
-                reply: finalReply
-            });
-        }
-
-        const { reply, toolsUsed, modelUsed } = await runGroceryAgent({
-            userText, validHistory, selectedMode, selectedLang
-        });
-
-        if (!reply) throw new Error("No AI response received.");
-
-        console.log(`Done | Model: ${modelUsed} | Tools: [${toolsUsed.join(", ")}]`);
-
-        return res.json({
-            status: "success",
-            assistant: "Grovia",
-            version: "5.1",
-            model: modelUsed,
-            mode: selectedMode,
-            language: selectedLang,
-            topic: "GROCERY",
-            toolsUsed,
-            memorySummary: getMemorySummary(),
-            reply
-        });
-    } catch (error) {
-        console.error("Grovia Error:", error);
-        return res.status(500).json({
-            status: "error",
-            error: "Grovia AI could not respond. Please try again."
-        });
+        res.status(201).json({ ok: true, order });
+    } catch (err) {
+        console.error("POST /orders error:", err);
+        res.status(400).json({ ok: false, error: err.message || "Could not place order." });
     }
 });
 
 // ============================================
-// START SERVER
+// ROUTES — AI CHAT HISTORY (NEON SYNC)
 // ============================================
 
-app.listen(PORT, () => {
-    console.log("--------------------------------");
-    console.log("        GROCERMIND AI");
-    console.log("--------------------------------");
-    console.log("Grovia Fun Agentic Brain v5.1");
-    console.log(`Smart Model: ${SMART_MODEL}`);
-    console.log(`Fast Model:  ${FAST_MODEL}`);
-    console.log(`Memory File: ${MEMORY_FILE}`);
-    console.log(`Server: http://localhost:${PORT}`);
-    console.log("Status: Running");
-    console.log("--------------------------------");
+app.get(["/chats", "/api/chats"], async (req, res) => {
+    try {
+        const chats = await listChatsFromDb(req.query.limit || 100);
+        res.json({ ok: true, chats });
+    } catch (err) {
+        console.error("GET /chats error:", err);
+        res.status(500).json({ ok: false, error: err.message || "Failed to load AI history." });
+    }
 });
+
+app.put(["/chats/:id", "/api/chats/:id"], async (req, res) => {
+    try {
+        const chat = await upsertChatInDb({ ...(req.body || {}), id: req.params.id });
+        res.json({ ok: true, chat });
+    } catch (err) {
+        console.error("PUT /chats/:id error:", err);
+        res.status(400).json({ ok: false, error: err.message || "Failed to save chat." });
+    }
+});
+
+app.delete(["/chats/:id", "/api/chats/:id"], async (req, res) => {
+    try {
+        const deleted = await deleteChatFromDb(req.params.id);
+        res.json({ ok: true, deleted });
+    } catch (err) {
+        console.error("DELETE /chats/:id error:", err);
+        res.status(500).json({ ok: false, error: err.message || "Failed to delete chat." });
+    }
+});
+
+// ============================================
+// ROUTES — ADMIN AUTH & PROTECTED CRUD
+// ============================================
+
+app.post(["/admin/login", "/api/admin/login"], async (req, res) => {
+    try {
+        const username = String(req.body?.username || "").trim();
+        const password = String(req.body?.password || "");
+        if (!username || !password) {
+            return res.status(400).json({ ok: false, error: "Username and password are required." });
+        }
+        const admin = await getAdminByUsername(username);
+        if (!admin || !verifyPassword(password, admin.password_hash)) {
+            return res.status(401).json({ ok: false, error: "Invalid username or password." });
+        }
+        const token = createAdminToken(admin);
+        res.json({
+            ok: true,
+            token,
+            admin: { username: admin.username, role: admin.role }
+        });
+    } catch (err) {
+        console.error("POST /admin/login error:", err);
+        res.status(500).json({ ok: false, error: "Login failed." });
+    }
+});
+
+app.get(["/admin/me", "/api/admin/me"], requireAdmin, (req, res) => {
+    res.json({ ok: true, admin: { username: req.admin.sub, role: req.admin.role } });
+});
+
+app.post(["/admin/change-password", "/api/admin/change-password"], requireAdmin, async (req, res) => {
+    try {
+        const currentPassword = String(req.body?.currentPassword || "");
+        const newPassword = String(req.body?.newPassword || "");
+        if (newPassword.length < 6) {
+            return res.status(400).json({ ok: false, error: "New password must be at least 6 characters." });
+        }
+        const admin = await getAdminByUsername(req.admin.sub);
+        if (!admin || !verifyPassword(currentPassword, admin.password_hash)) {
+            return res.status(401).json({ ok: false, error: "Current password is incorrect." });
+        }
+        await updateAdminPassword(req.admin.sub, newPassword);
+        res.json({ ok: true, message: "Password updated successfully." });
+    } catch (err) {
+        console.error("POST /admin/change-password error:", err);
+        res.status(500).json({ ok: false, error: err.message || "Failed to update password." });
+    }
+});
+
+app.get(["/admin/stats", "/api/admin/stats"], requireAdmin, async (_req, res) => {
+    try {
+        const stats = await getDashboardStats();
+        res.json({ ok: true, stats });
+    } catch (err) {
+        console.error("GET /admin/stats error:", err);
+        res.status(500).json({ ok: false, error: err.message || "Failed to load stats." });
+    }
+});
+
+app.post(["/admin/products", "/api/admin/products"], requireAdmin, async (req, res) => {
+    try {
+        const payload = validateProductPayload(req.body || {}, false);
+        const product = await createProduct(payload);
+        res.status(201).json({ ok: true, product });
+    } catch (err) {
+        console.error("POST /admin/products error:", err);
+        res.status(400).json({ ok: false, error: err.message || "Failed to create product." });
+    }
+});
+
+app.put(["/admin/products/:id", "/api/admin/products/:id"], requireAdmin, async (req, res) => {
+    try {
+        const payload = validateProductPayload(req.body || {}, true);
+        const product = await updateProduct(req.params.id, payload);
+        if (!product) return res.status(404).json({ ok: false, error: "Product not found." });
+        res.json({ ok: true, product });
+    } catch (err) {
+        console.error("PUT /admin/products/:id error:", err);
+        res.status(400).json({ ok: false, error: err.message || "Failed to update product." });
+    }
+});
+
+app.delete(["/admin/products/:id", "/api/admin/products/:id"], requireAdmin, async (req, res) => {
+    try {
+        const deleted = await deleteProduct(req.params.id);
+        if (!deleted) return res.status(404).json({ ok: false, error: "Product not found." });
+        res.json({ ok: true, deleted: true });
+    } catch (err) {
+        console.error("DELETE /admin/products/:id error:", err);
+        res.status(500).json({ ok: false, error: err.message || "Failed to delete product." });
+    }
+});
+
+app.get(["/admin/orders", "/api/admin/orders"], requireAdmin, async (req, res) => {
+    try {
+        const orders = await listOrders(req.query.limit || 100);
+        res.json({ ok: true, orders });
+    } catch (err) {
+        console.error("GET /admin/orders error:", err);
+        res.status(500).json({ ok: false, error: err.message || "Failed to load orders." });
+    }
+});
+
+app.patch(["/admin/orders/:id/status", "/api/admin/orders/:id/status"], requireAdmin, async (req, res) => {
+    try {
+        const order = await updateOrderStatus(req.params.id, String(req.body?.status || ""));
+        if (!order) return res.status(404).json({ ok: false, error: "Order not found." });
+        res.json({ ok: true, order });
+    } catch (err) {
+        console.error("PATCH /admin/orders/:id/status error:", err);
+        res.status(400).json({ ok: false, error: err.message || "Failed to update status." });
+    }
+});
+
+// ============================================
+// ROUTES — GROVIA AI CHAT
+// ============================================
+
+app.post(["/chat", "/api/chat"], async (req, res) => {
+    try {
+        const {
+            message,
+            history = [],
+            mode = "Auto",
+            language = "Auto"
+        } = req.body || {};
+
+        const userText = String(message || "").trim();
+        if (!userText) {
+            return res.status(400).json({ ok: false, error: "Message is required." });
+        }
+
+        const selectedMode = allowedModes.includes(mode) ? mode : "Auto";
+        const validHistory = Array.isArray(history)
+            ? history
+                .filter(m => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string")
+                .slice(-12)
+                .map(m => ({ role: m.role, content: m.content }))
+            : [];
+
+        const topic = await classifyTopic(userText, validHistory);
+        if (topic === "OTHER") {
+            const notice = getNoticeFor(language, userText);
+            const shortReply = await generateShortReply(userText, language, Boolean(notice));
+            const reply = notice ? `${shortReply}\n\n${notice}` : shortReply;
+            return res.json({ ok: true, topic: "OTHER", reply, toolsUsed: [] });
+        }
+
+        const agentResult = await runGroceryAgent({
+            userText,
+            validHistory,
+            selectedMode,
+            selectedLang: language
+        });
+
+        await dbWriteQueue;
+
+        return res.json({
+            ok: true,
+            topic: "GROCERY",
+            reply: agentResult.reply,
+            toolsUsed: agentResult.toolsUsed,
+            modelUsed: agentResult.modelUsed,
+            memorySummary: getMemorySummary()
+        });
+    } catch (err) {
+        console.error("Chat error:", err);
+        return res.status(500).json({ ok: false, error: err.message || "Internal server error." });
+    }
+});
+
+// ============================================
+// STARTUP
+// ============================================
+
+async function startServer() {
+    await syncMemoryFromNeon();
+    app.listen(PORT, () => {
+        console.log(`Grovia server running on port ${PORT}`);
+    });
+}
+
+startServer();

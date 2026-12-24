@@ -10,8 +10,15 @@ import {
   FolderInput, FolderPlus, Folder, Archive,
   ArchiveRestore, Trash2, MoreHorizontal, Search,
   SlidersHorizontal, Download, Mic, MicOff,
-  Volume2, VolumeX, Globe, AudioLines
+  Volume2, VolumeX, Globe, AudioLines,
+  Store, ShoppingBag, ReceiptText
 } from 'lucide-react'
+import KioskView from './components/KioskView'
+import OrderHistoryView from './components/OrderHistoryView'
+import AdminView from './components/AdminView'
+import './styles/storefront.css'
+
+const API_BASE = (import.meta.env.VITE_API_URL || 'http://localhost:5001').replace(/\/+$/, '')
 
 const FUNNY_GROCERY_LINES = [
   'Arguing with onions without crying',
@@ -69,7 +76,9 @@ const TOOL_BADGES = {
   manage_pantry: { label: '🥫 Pantry updated', tone: 'blue' },
   manage_budget: { label: '💰 Budget updated', tone: 'gold' },
   calculate_grocery_total: { label: '🧮 Math verified', tone: 'blue' },
-  save_user_preference: { label: '🧠 Saved to memory', tone: 'gold' }
+  save_user_preference: { label: '🧠 Saved to memory', tone: 'gold' },
+  search_store_catalog: { label: '🛍️ Store catalog checked', tone: 'green' },
+  get_order_history: { label: '🧾 Order history read', tone: 'blue' }
 }
 
 function parseReplyAndChips(text) {
@@ -737,6 +746,16 @@ function App() {
   const [navStack, setNavStack] = useState([{ view: 'Chat', chatId: null }])
   const [navIndex, setNavIndex] = useState(0)
 
+  // Live Storefront (Neon Postgres) state
+  const [products, setProducts] = useState([])
+  const [loadingProducts, setLoadingProducts] = useState(false)
+  const [orders, setOrders] = useState([])
+  const [loadingOrders, setLoadingOrders] = useState(false)
+  const [cart, setCart] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('grovia-kiosk-cart') || '[]') }
+    catch { return [] }
+  })
+
   const [menuState, setMenuState] = useState(null)
   const [showProjectSub, setShowProjectSub] = useState(false)
   const [showSearch, setShowSearch] = useState(false)
@@ -790,7 +809,13 @@ function App() {
   const recentChats = useMemo(() => chats.filter(c => !c.archived && !c.pinned && !c.projectId), [chats])
   const archivedChats = useMemo(() => chats.filter(c => c.archived), [chats])
 
-  const menuItems = [{ name: 'Chat', icon: MessageSquare, tag: 'AI' }]
+  const menuItems = [
+    { name: 'Chat', icon: MessageSquare, tag: 'AI' },
+    { name: 'Order Kiosk', icon: Store, tag: 'LIVE' },
+    { name: 'History', icon: ReceiptText, tag: 'DB' },
+    { name: 'Admin', icon: ShieldCheck, tag: 'CRUD' }
+  ]
+  const cartCount = useMemo(() => cart.reduce((s, item) => s + (item.qty || 0), 0), [cart])
   const suggestions = [
     { icon: ShoppingBasket, tag: 'LIST', title: 'Shopping list', description: 'Organize your weekly essentials smartly', prompt: 'Help me create a weekly grocery shopping list.' },
     { icon: Wallet, tag: 'BUDGET', title: 'Smart budget', description: 'Plan groceries and save every week', prompt: 'Help me plan groceries within a budget of ₹2000.' },
@@ -1095,7 +1120,141 @@ function App() {
 
   useEffect(() => { chatEndRef.current?.scrollIntoView({ behavior: 'smooth' }) }, [messages, loading])
   useEffect(() => { localStorage.setItem('grovia-chat-history', JSON.stringify(chats)) }, [chats])
+  useEffect(() => { localStorage.setItem('grovia-kiosk-cart', JSON.stringify(cart)) }, [cart])
   useEffect(() => { localStorage.setItem('grovia-projects', JSON.stringify(projects)) }, [projects])
+
+  async function refreshProducts() {
+    setLoadingProducts(true)
+    try {
+      const res = await fetch(`${API_BASE}/api/products`)
+      const data = await res.json()
+      if (res.ok && data.ok) {
+        const list = data.products || []
+        setProducts(list)
+        // Refresh cart snapshots with latest prices/stock
+        setCart(prev => prev
+          .map(entry => {
+            const live = list.find(p => p.id === entry.product?.id)
+            if (!live || !live.isAvailable || live.stock <= 0) return null
+            return { product: live, qty: Math.min(entry.qty, live.stock) }
+          })
+          .filter(Boolean)
+        )
+      }
+    } catch (err) {
+      console.warn('Could not load products:', err.message)
+    } finally {
+      setLoadingProducts(false)
+    }
+  }
+
+  async function refreshOrders() {
+    setLoadingOrders(true)
+    try {
+      const res = await fetch(`${API_BASE}/api/orders`)
+      const data = await res.json()
+      if (res.ok && data.ok) setOrders(data.orders || [])
+    } catch (err) {
+      console.warn('Could not load orders:', err.message)
+    } finally {
+      setLoadingOrders(false)
+    }
+  }
+
+  function syncChatToNeon(chat) {
+    if (!chat?.id) return
+    fetch(`${API_BASE}/api/chats/${encodeURIComponent(chat.id)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(chat)
+    }).catch(() => {})
+  }
+
+  function deleteChatFromNeon(chatId) {
+    if (!chatId) return
+    fetch(`${API_BASE}/api/chats/${encodeURIComponent(chatId)}`, {
+      method: 'DELETE'
+    }).catch(() => {})
+  }
+
+  useEffect(() => {
+    refreshProducts()
+    refreshOrders()
+    // Hydrate AI chat history from Neon Postgres
+    fetch(`${API_BASE}/api/chats`)
+      .then(r => r.json())
+      .then(data => {
+        if (!data?.ok || !Array.isArray(data.chats)) return
+        setChats(localChats => {
+          const map = new Map()
+          for (const rc of data.chats) map.set(rc.id, rc)
+          for (const lc of localChats) {
+            if (!map.has(lc.id)) {
+              map.set(lc.id, lc)
+              syncChatToNeon(lc)
+            }
+          }
+          return Array.from(map.values()).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
+        })
+      })
+      .catch(() => {})
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  function addToCart(product) {
+    if (!product || !product.isAvailable || product.stock <= 0) return
+    setCart(prev => {
+      const existing = prev.find(i => i.product.id === product.id)
+      if (existing) {
+        if (existing.qty >= product.stock) return prev
+        return prev.map(i => i.product.id === product.id ? { product, qty: i.qty + 1 } : i)
+      }
+      return [...prev, { product, qty: 1 }]
+    })
+  }
+
+  function updateCartQty(productId, nextQty) {
+    setCart(prev => {
+      if (nextQty <= 0) return prev.filter(i => i.product.id !== productId)
+      return prev.map(i => {
+        if (i.product.id !== productId) return i
+        const maxStock = i.product.stock ?? 99
+        return { ...i, qty: Math.min(nextQty, maxStock) }
+      })
+    })
+  }
+
+  function clearCart() {
+    setCart([])
+  }
+
+  function handleReorder(order) {
+    const byId = new Map(products.map(p => [p.id, p]))
+    let added = 0
+    setCart(prev => {
+      const next = [...prev]
+      for (const line of order.items || []) {
+        const live = byId.get(line.productId)
+        if (!live || !live.isAvailable || live.stock <= 0) continue
+        const existingIdx = next.findIndex(i => i.product.id === live.id)
+        const desiredQty = Math.min(line.qty || 1, live.stock)
+        if (existingIdx >= 0) {
+          next[existingIdx] = { product: live, qty: Math.min(next[existingIdx].qty + desiredQty, live.stock) }
+        } else {
+          next.push({ product: live, qty: desiredQty })
+        }
+        added++
+      }
+      return next
+    })
+    if (added > 0) {
+      setActiveView('Order Kiosk')
+      pushNav('Order Kiosk', null)
+      showToast(`Added ${added} item(s) from ${order.orderCode} to bag!`)
+    } else {
+      showToast('Those items are currently out of stock.')
+    }
+  }
   useEffect(() => {
     localStorage.setItem('grovia-ui-prefs', JSON.stringify({ dark, compactMode, showTimestamps, language: selectedLanguage, autoSpeak }))
   }, [dark, compactMode, showTimestamps, selectedLanguage, autoSpeak])
@@ -1168,6 +1327,7 @@ function App() {
         const firstUserMessage = next.find(item => item.sender === 'You')?.text || 'New chat'
         const title = existing?.title || firstUserMessage.slice(0, 34) + (firstUserMessage.length > 34 ? '…' : '')
         const updated = { pinned: false, locked: false, archived: false, projectId: null, ...existing, id, title, messages: next, updatedAt: Date.now() }
+        syncChatToNeon(updated)
         return isNew ? [updated, ...previousChats] : [updated, ...previousChats.filter(chat => chat.id !== id)]
       })
       return next
@@ -1261,6 +1421,7 @@ function App() {
     const t = chats.find(c => c.id === chatId); if (!t) return
     if (t.locked) { showToast('Unlock this chat before deleting'); return }
     setChats(prev => prev.filter(c => c.id !== chatId))
+    deleteChatFromNeon(chatId)
     if (activeChatId === chatId) { activeChatIdRef.current = null; setActiveChatId(null); setMessages([]) }
     showToast('Chat deleted')
   }
@@ -1306,7 +1467,7 @@ function App() {
     if (!liveMode) focusComposer()
 
     try {
-      const response = await fetch('https://grocermind-ai.onrender.com/chat', {
+      const response = await fetch(`${API_BASE}/chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ message: userMessage, mode: selectedMode, language: selectedLanguage, history: historyPayload })
@@ -1315,7 +1476,7 @@ function App() {
       if (!response.ok) throw new Error(data.error || 'Server error')
 
       const replyText = data.reply || 'No AI response received.'
-      updateConversation(prev => [...prev,{sender: 'Grovia',text: replyText,toolsUsed: Array.isArray(data.toolsUsed) ? [...new Set(data.toolsUsed)] : [],reactions: [],time: formatTime()}])
+      updateConversation(prev => [...prev,{sender: 'Grovia',text: replyText,toolsUsed: Array.isArray(data.toolsUsed) ? [...new Set(data.toolsUsed.map(t => (typeof t === 'string' ? t : t?.name)).filter(Boolean))] : [],reactions: [],time: formatTime()}])
       // Automatically speak back whenever asked by voice OR Live Voice Mode OR autoSpeak is ON!
       if (fromVoice || liveMode || autoSpeak) {
         if (liveMode && voiceModeOpenRef.current) {
@@ -1988,7 +2149,11 @@ function App() {
             const Icon = item.icon
             return (
               <button key={item.name} className={`nav-button ${activeView === item.name ? 'active' : ''}`} onClick={() => handleNavClick(item.name)}>
-                <Icon size={17} /><span>{item.name}</span>{item.tag && <span className="nav-tag">{item.tag}</span>}
+                <Icon size={17} />
+                <span>{item.name}</span>
+                {item.name === 'Order Kiosk' && cartCount > 0
+                  ? <span className="nav-cart-badge">{cartCount}</span>
+                  : item.tag && <span className="nav-tag">{item.tag}</span>}
               </button>
             )
           })}
@@ -2084,6 +2249,15 @@ function App() {
           </div>
 
           <div className="top-right">
+            <button
+              type="button"
+              className="topbar-cart-btn"
+              onClick={() => handleNavClick('Order Kiosk')}
+              title="Open Order Kiosk & Bag"
+            >
+              <ShoppingBag size={14} />
+              <span>{cartCount > 0 ? `Bag (${cartCount})` : 'Kiosk'}</span>
+            </button>
             <div className="status-pill"><span className="status-dot" /><span className="status-text">Grovia Online</span></div>
             {activeChat && (
               <button className="icon-button ghost" onClick={() => shareChat(activeChat.id)} title="Share chat"><Share size={16} /></button>
@@ -2371,6 +2545,41 @@ function App() {
                 <p className="footer-note">Grovia can make mistakes. Check important nutrition and pricing info.</p>
               </div>
             </>
+          ) : activeView === 'Order Kiosk' ? (
+            <KioskView
+              apiBase={API_BASE}
+              products={products}
+              loadingProducts={loadingProducts}
+              onRefreshProducts={refreshProducts}
+              cart={cart}
+              onAddToCart={addToCart}
+              onUpdateQty={updateCartQty}
+              onClearCart={clearCart}
+              onOrderPlaced={() => refreshOrders()}
+              onAskGrovia={prompt => { handleNavClick('Chat'); sendMessage(prompt) }}
+              onViewHistory={() => handleNavClick('History')}
+              showToast={showToast}
+            />
+          ) : activeView === 'History' ? (
+            <OrderHistoryView
+              orders={orders}
+              loadingOrders={loadingOrders}
+              onRefreshOrders={refreshOrders}
+              chats={chats}
+              onOpenChat={openChat}
+              onDeleteChat={deleteChat}
+              onReorder={handleReorder}
+              onGoToKiosk={() => handleNavClick('Order Kiosk')}
+              onAskGrovia={prompt => { handleNavClick('Chat'); sendMessage(prompt) }}
+            />
+          ) : activeView === 'Admin' ? (
+            <AdminView
+              apiBase={API_BASE}
+              products={products}
+              onProductsChanged={refreshProducts}
+              onOrdersChanged={refreshOrders}
+              showToast={showToast}
+            />
           ) : (
             <div className="scroll-stage">
               <section className="feature-page">
@@ -2382,7 +2591,7 @@ function App() {
                     <div className="setting-row"><div><strong>Appearance Mode</strong><span>Switch between Dark and Light</span></div><button className="feature-action" style={{ padding: '7px 13px', fontSize: 12 }} onClick={() => setDark(p => !p)}>{dark ? <Sun size={14} /> : <Moon size={14} />} {dark ? 'Light Mode' : 'Dark Mode'}</button></div>
                     <div className="setting-row"><div><strong>Language</strong><span>Current: {currentLang.label}</span></div><span className="setting-badge"><Globe size={13} /> {currentLang.short}</span></div>
                     <div className="setting-row"><div><strong>Always Speak Typed Replies</strong><span>Voice questions always reply by voice automatically</span></div><button className="copy-btn" onClick={() => setAutoSpeak(p => !p)}>{autoSpeak ? 'ON' : 'OFF'}</button></div>
-                    <div className="setting-row"><div><strong>Cloud AI Endpoint</strong><span>https://grocermind-ai.onrender.com/chat</span></div><span className="setting-badge"><ShieldCheck size={13} /> Live</span></div>
+                    <div className="setting-row"><div><strong>AI Backend Endpoint</strong><span>{API_BASE}/chat</span></div><span className="setting-badge"><ShieldCheck size={13} /> {API_BASE.includes('localhost') || API_BASE.includes('127.0.0.1') ? 'Local' : 'Live'}</span></div>
                     <div className="setting-row"><div><strong>Saved Conversations</strong><span>{chats.length} total ({archivedChats.length} archived)</span></div><button className="copy-btn" onClick={newChat}>New chat</button></div>
                   </div>
                 ) : (
