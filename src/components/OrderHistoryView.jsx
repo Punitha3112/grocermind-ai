@@ -15,6 +15,16 @@ function formatDateTime(value) {
   }
 }
 
+function cleanChatPreview(text) {
+  return String(text || '')
+    .replace(/\n?\s*\[QUICK_REPLIES\]:.*$/gim, '')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/^#+\s*/gm, '')
+    .replace(/\s+/g, ' ')
+    .trim() || 'No messages yet.'
+}
+
 export default function OrderHistoryView({
   orders,
   loadingOrders,
@@ -188,7 +198,7 @@ export default function OrderHistoryView({
             <div className="history-list">
               {filteredChats.map(chat => {
                 const msgCount = (chat.messages || []).length
-                const lastMsg = (chat.messages || []).slice(-1)[0]?.text || 'No messages yet.'
+                const lastMsg = cleanChatPreview((chat.messages || []).slice(-1)[0]?.text)
                 return (
                   <div key={chat.id} className="order-card">
                     <div className="order-card-top">
