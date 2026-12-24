@@ -52,12 +52,20 @@ export default function AdminView({
   onBackToStore,
   showToast
 }) {
-  const [token, setToken] = useState(() => sessionStorage.getItem('grovia-admin-token') || '')
+  const [token, setToken] = useState('')
   const [adminUser, setAdminUser] = useState(null)
-  const [checkingAuth, setCheckingAuth] = useState(Boolean(token))
+  const [checkingAuth, setCheckingAuth] = useState(false)
 
-  // Login form
-  const [username, setUsername] = useState('admin')
+  // Always clear any legacy persisted admin token so refresh requires re-login
+  useEffect(() => {
+    try {
+      sessionStorage.removeItem('grovia-admin-token')
+      localStorage.removeItem('grovia-admin-token')
+    } catch { /* ignore */ }
+  }, [])
+
+  // Login form (always blank, never persisted)
+  const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [showPass, setShowPass] = useState(false)
   const [loginError, setLoginError] = useState('')
@@ -87,9 +95,14 @@ export default function AdminView({
   const [pwMsg, setPwMsg] = useState({ type: '', text: '' })
 
   const logout = useCallback((silent = false) => {
-    sessionStorage.removeItem('grovia-admin-token')
+    try {
+      sessionStorage.removeItem('grovia-admin-token')
+      localStorage.removeItem('grovia-admin-token')
+    } catch { /* ignore */ }
     setToken('')
     setAdminUser(null)
+    setUsername('')
+    setPassword('')
     setStats(null)
     setOrders([])
     if (!silent) showToast('Signed out of Admin')
@@ -158,9 +171,9 @@ export default function AdminView({
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || 'Login failed')
-      sessionStorage.setItem('grovia-admin-token', data.token)
       setToken(data.token)
       setAdminUser(data.admin)
+      setUsername('')
       setPassword('')
       showToast(`Welcome back, ${data.admin.username}!`)
       loadDashboard(data.token)
@@ -353,7 +366,7 @@ export default function AdminView({
       <div className="sf-shell">
         <div className="sf-scroll" style={{ display: 'flex' }}>
           <div className="admin-login-wrap">
-            <form className="admin-login-card" onSubmit={handleLogin}>
+            <form className="admin-login-card" onSubmit={handleLogin} autoComplete="off">
               <div className="admin-shield"><ShieldCheck size={30} /></div>
               <h2>Owner Portal</h2>
               <p className="sub">Private store console — sign in to manage products, pricing, stock &amp; orders in Neon Postgres.</p>
@@ -364,10 +377,12 @@ export default function AdminView({
                 <label>Username</label>
                 <input
                   className="sf-input"
+                  name="owner-user"
                   value={username}
                   onChange={e => setUsername(e.target.value)}
-                  placeholder="admin"
-                  autoComplete="username"
+                  placeholder="Enter username"
+                  autoComplete="off"
+                  spellCheck={false}
                   required
                 />
               </div>
@@ -377,11 +392,12 @@ export default function AdminView({
                 <div className="sf-input-wrap">
                   <input
                     className="sf-input"
+                    name="owner-pass"
                     type={showPass ? 'text' : 'password'}
                     value={password}
                     onChange={e => setPassword(e.target.value)}
-                    placeholder="Enter admin password"
-                    autoComplete="current-password"
+                    placeholder="Enter password"
+                    autoComplete="new-password"
                     required
                   />
                   <button
