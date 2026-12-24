@@ -49,6 +49,7 @@ export default function AdminView({
   products,
   onProductsChanged,
   onOrdersChanged,
+  onBackToStore,
   showToast
 }) {
   const [token, setToken] = useState(() => sessionStorage.getItem('grovia-admin-token') || '')
@@ -354,8 +355,8 @@ export default function AdminView({
           <div className="admin-login-wrap">
             <form className="admin-login-card" onSubmit={handleLogin}>
               <div className="admin-shield"><ShieldCheck size={30} /></div>
-              <h2>Admin Console</h2>
-              <p className="sub">Sign in to manage products, pricing, stock &amp; orders in Neon Postgres.</p>
+              <h2>Owner Portal</h2>
+              <p className="sub">Private store console — sign in to manage products, pricing, stock &amp; orders in Neon Postgres.</p>
 
               {loginError && <div className="sf-error-box">{loginError}</div>}
 
@@ -395,8 +396,18 @@ export default function AdminView({
               </div>
 
               <button type="submit" className="place-order-btn" disabled={loggingIn} style={{ marginTop: 8 }}>
-                <Lock size={15} /> {loggingIn ? 'Signing in…' : 'Sign In to Admin'}
+                <Lock size={15} /> {loggingIn ? 'Signing in…' : 'Sign In as Owner'}
               </button>
+              {onBackToStore && (
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  style={{ width: '100%', marginTop: 10, justifyContent: 'center' }}
+                  onClick={onBackToStore}
+                >
+                  ← Return to Public Store
+                </button>
+              )}
             </form>
           </div>
         </div>
@@ -416,7 +427,7 @@ export default function AdminView({
       <div className="sf-scroll">
         <div className="sf-header">
           <div>
-            <h2>Admin Control Center</h2>
+            <h2>Owner Control Center</h2>
             <p>Signed in as <strong>{adminUser.username}</strong> · Live CRUD synced with Neon Postgres</p>
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>

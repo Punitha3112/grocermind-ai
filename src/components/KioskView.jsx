@@ -176,7 +176,7 @@ export default function KioskView({
                 <input
                   value={search}
                   onChange={e => setSearch(e.target.value)}
-                  placeholder="Search rice, milk, paneer, combos…"
+                  placeholder="Search groceries…"
                 />
                 {search && (
                   <button type="button" className="mini-icon-btn" onClick={() => setSearch('')}>

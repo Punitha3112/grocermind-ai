@@ -716,8 +716,16 @@ function App() {
   const [voiceCaption, setVoiceCaption] = useState('')
   const [voicePaused, setVoicePaused] = useState(false)
 
+function isAdminRoute() {
+  if (typeof window === 'undefined') return false
+  const p = window.location.pathname.replace(/\/+$/, '').toLowerCase()
+  const h = window.location.hash.toLowerCase()
+  const q = new URLSearchParams(window.location.search)
+  return p === '/admin' || h === '#admin' || h === '#/admin' || q.has('admin')
+}
+
   const [sidebarOpen, setSidebarOpen] = useState(true)
-  const [activeView, setActiveView] = useState('Chat')
+  const [activeView, setActiveView] = useState(() => (isAdminRoute() ? 'Admin' : 'Chat'))
   const [copiedIndex, setCopiedIndex] = useState(null)
   const [exportMenuIndex, setExportMenuIndex] = useState(null)
   const [messages, setMessages] = useState([])
@@ -812,8 +820,7 @@ function App() {
   const menuItems = [
     { name: 'Chat', icon: MessageSquare, tag: 'AI' },
     { name: 'Order Kiosk', icon: Store, tag: 'LIVE' },
-    { name: 'History', icon: ReceiptText, tag: 'DB' },
-    { name: 'Admin', icon: ShieldCheck, tag: 'CRUD' }
+    { name: 'History', icon: ReceiptText, tag: 'DB' }
   ]
   const cartCount = useMemo(() => cart.reduce((s, item) => s + (item.qty || 0), 0), [cart])
   const suggestions = [
@@ -1285,6 +1292,12 @@ function App() {
   useEffect(() => {
     function onKey(e) {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setShowSearch(prev => !prev); return }
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'a') {
+        e.preventDefault()
+        window.history.pushState({}, '', '/admin')
+        setActiveView('Admin')
+        return
+      }
       if (e.key === 'Escape') {
         if (voiceModeOpen) { closeLiveVoiceMode(); return }
         setMenuState(null); setShowProjectSub(false); setShowSearch(false)
@@ -1535,13 +1548,32 @@ function App() {
     )
   }
 
+  useEffect(() => {
+    function onPopState() {
+      setActiveView(isAdminRoute() ? 'Admin' : 'Chat')
+    }
+    window.addEventListener('popstate', onPopState)
+    return () => window.removeEventListener('popstate', onPopState)
+  }, [])
+
+  function openCustomerStore(view = 'Chat') {
+    if (window.location.pathname.replace(/\/+$/, '').toLowerCase() === '/admin' || window.location.hash.toLowerCase().includes('admin') || new URLSearchParams(window.location.search).has('admin')) {
+      window.history.pushState({}, '', '/')
+    }
+    setActiveView(view)
+    pushNav(view, null)
+  }
+
   function newChat() {
     stopSpeaking(); activeChatIdRef.current = null; setActiveChatId(null)
-    setMessages([]); setMessage(''); setActiveView('Chat'); pushNav('Chat', null)
+    setMessages([]); setMessage(''); openCustomerStore('Chat')
     if (window.innerWidth <= 820) setSidebarOpen(false); focusComposer()
   }
 
   function handleNavClick(name) {
+    if (window.location.pathname.replace(/\/+$/, '').toLowerCase() === '/admin') {
+      window.history.pushState({}, '', '/')
+    }
     setActiveView(name); pushNav(name, name === 'Chat' ? activeChatId : null)
     if (window.innerWidth <= 820) setSidebarOpen(false)
   }
@@ -2126,9 +2158,12 @@ function App() {
         <GroceryMarketBackground dark={dark} />
       </div>
 
-      <div className={`sidebar-backdrop ${sidebarOpen ? 'show' : ''}`} onClick={() => setSidebarOpen(false)} />
+      {activeView !== 'Admin' && (
+        <div className={`sidebar-backdrop ${sidebarOpen ? 'show' : ''}`} onClick={() => setSidebarOpen(false)} />
+      )}
 
-      {/* SIDEBAR */}
+      {/* SIDEBAR (Public customer app only — hidden on private /admin Owner Portal) */}
+      {activeView !== 'Admin' && (
       <aside className={`sidebar ${sidebarOpen ? '' : 'closed'}`}>
         <div className="brand-row">
           <div className="brand">
@@ -2223,10 +2258,34 @@ function App() {
           </div>
         </div>
       </aside>
+      )}
 
       {/* MAIN */}
       <main className="main">
         <header className="topbar">
+          {activeView === 'Admin' ? (
+            <>
+              <div className="top-left">
+                <div className="brand-icon" style={{ width: 32, height: 32, borderRadius: 10 }}><ShieldCheck size={17} /></div>
+                <div className="top-title">
+                  <span>GrocerMind Owner Portal</span>
+                  <span className="top-badge">PRIVATE</span>
+                </div>
+              </div>
+              <div className="top-right">
+                <button
+                  type="button"
+                  className="sf-btn-secondary"
+                  style={{ height: 34 }}
+                  onClick={() => openCustomerStore('Order Kiosk')}
+                >
+                  <ArrowLeft size={14} /> Back to Store
+                </button>
+                <button className="icon-button" onClick={() => setDark(prev => !prev)} title="Toggle theme">{dark ? <Sun size={16} /> : <Moon size={16} />}</button>
+              </div>
+            </>
+          ) : (
+            <>
           <div className="top-left">
             <button className="icon-button ghost" onClick={() => setSidebarOpen(prev => !prev)} title="Toggle sidebar">
               {sidebarOpen ? <PanelLeftClose size={18} /> : <PanelLeftOpen size={18} />}
@@ -2297,6 +2356,8 @@ function App() {
             </div>
             <button className="icon-button" onClick={() => setDark(prev => !prev)} title="Toggle theme">{dark ? <Sun size={16} /> : <Moon size={16} />}</button>
           </div>
+            </>
+          )}
         </header>
 
         <div className="content">
@@ -2578,6 +2639,7 @@ function App() {
               products={products}
               onProductsChanged={refreshProducts}
               onOrdersChanged={refreshOrders}
+              onBackToStore={() => openCustomerStore('Order Kiosk')}
               showToast={showToast}
             />
           ) : (
