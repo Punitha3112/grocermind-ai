@@ -333,12 +333,15 @@ async function buildMemoryContext() {
     try {
         const catalog = await listProducts();
         const categories = [...new Set(catalog.map(p => p.category))];
-        const sample = catalog
-            .filter(p => p.isAvailable && p.stock > 0)
-            .slice(0, 12)
-            .map(p => `${p.emoji} ${p.name}: ₹${p.price}/${p.unit}`)
-            .join(" | ");
-        storeSnapshot = `${catalog.length} products across [${categories.join(", ")}]. Sample: ${sample}`;
+        const allItems = catalog
+            .slice(0, 100)
+            .map(p => {
+                const badgePart = p.badge ? ` | promo:${p.badge}` : "";
+                const statusPart = !p.isAvailable || p.stock <= 0 ? " [OUT]" : "";
+                return `${p.emoji} ${p.name} [${p.category}${badgePart}]: ₹${p.price}/${p.unit}${statusPart}`;
+            })
+            .join("\n  ");
+        storeSnapshot = `${catalog.length} live products across [${categories.join(", ")}]:\n  ${allItems}`;
         const orders = await listOrders(5);
         if (orders.length > 0) {
             recentOrdersSnapshot = orders
@@ -354,7 +357,7 @@ LIVE SAVED MEMORY (from Neon + grovia-memory.json — persists across chats & re
 - Budget: ${JSON.stringify(memory.budget)} (Shopping list estimated sum: ₹${summary.estimatedListTotal})
 - Shopping List (${memory.shoppingList.length} items): ${JSON.stringify(memory.shoppingList)}
 - Pantry Inventory (${memory.pantry.length} items): ${JSON.stringify(memory.pantry)}
-- Live GrocerMind Kiosk Catalog: ${storeSnapshot}
+- Live GrocerMind Kiosk Catalog:\n${storeSnapshot}
 - Recent Kiosk Orders: ${recentOrdersSnapshot}
 `;
 }
@@ -383,11 +386,11 @@ const GROVIA_TOOLS = [
                             type: "object",
                             properties: {
                                 name: { type: "string" },
-                                qty: { type: "number" },
-                                unit: { type: "string", description: "kg, g, litre, ml, packet, dozen, piece" },
-                                category: { type: "string" },
-                                estPrice: { type: "number", description: "Estimated price in INR for this item line" },
-                                checked: { type: "boolean" }
+                                qty: { type: ["number", "null"] },
+                                unit: { type: ["string", "null"], description: "kg, g, litre, ml, packet, dozen, piece" },
+                                category: { type: ["string", "null"] },
+                                estPrice: { type: ["number", "null"], description: "Estimated price in INR for this item line" },
+                                checked: { type: ["boolean", "null"] }
                             },
                             required: ["name"]
                         }
@@ -415,10 +418,10 @@ const GROVIA_TOOLS = [
                             type: "object",
                             properties: {
                                 name: { type: "string" },
-                                qty: { type: "number" },
-                                unit: { type: "string" },
-                                expiry: { type: "string", description: "Optional expiry date or note" },
-                                lowStock: { type: "boolean" }
+                                qty: { type: ["number", "null"] },
+                                unit: { type: ["string", "null"] },
+                                expiry: { type: ["string", "null"], description: "Optional expiry date or note" },
+                                lowStock: { type: ["boolean", "null"] }
                             },
                             required: ["name"]
                         }
@@ -437,9 +440,9 @@ const GROVIA_TOOLS = [
                 type: "object",
                 properties: {
                     action: { type: "string", enum: ["set", "add_spent", "get"] },
-                    limit: { type: "number", description: "Max budget in INR" },
-                    period: { type: "string", enum: ["daily", "weekly", "monthly"] },
-                    spent: { type: "number", description: "Amount spent in INR" }
+                    limit: { type: ["number", "null"], description: "Max budget in INR" },
+                    period: { type: ["string", "null"], enum: ["daily", "weekly", "monthly", null] },
+                    spent: { type: ["number", "null"], description: "Amount spent in INR" }
                 },
                 required: ["action"]
             }
@@ -465,7 +468,7 @@ const GROVIA_TOOLS = [
                             required: ["name", "qty", "unitPrice"]
                         }
                     },
-                    budgetLimit: { type: "number" }
+                    budgetLimit: { type: ["number", "null"], description: "Optional max budget in INR. Omit if user has no budget limit." }
                 },
                 required: ["items"]
             }
@@ -479,11 +482,11 @@ const GROVIA_TOOLS = [
             parameters: {
                 type: "object",
                 properties: {
-                    familySize: { type: "number" },
-                    diet: { type: "string", description: "e.g., Vegetarian, Non-veg, Eggetarian, Vegan" },
-                    addAllergy: { type: "string" },
-                    addStore: { type: "string" },
-                    addNote: { type: "string" }
+                    familySize: { type: ["number", "null"] },
+                    diet: { type: ["string", "null"], description: "e.g., Vegetarian, Non-veg, Eggetarian, Vegan" },
+                    addAllergy: { type: ["string", "null"] },
+                    addStore: { type: ["string", "null"] },
+                    addNote: { type: ["string", "null"] }
                 }
             }
         }
@@ -496,9 +499,9 @@ const GROVIA_TOOLS = [
             parameters: {
                 type: "object",
                 properties: {
-                    search: { type: "string", description: "Keyword like rice, milk, paneer, combo, tomato" },
-                    category: { type: "string", description: "Optional category name" },
-                    maxPrice: { type: "number", description: "Optional max price in INR" }
+                    search: { type: ["string", "null"], description: "Keyword like rice, milk, paneer, combo, tomato, or promo badge" },
+                    category: { type: ["string", "null"], description: "Optional category name" },
+                    maxPrice: { type: ["number", "null"], description: "Optional max price in INR" }
                 }
             }
         }
@@ -511,7 +514,7 @@ const GROVIA_TOOLS = [
             parameters: {
                 type: "object",
                 properties: {
-                    limit: { type: "number", description: "Number of recent orders to return (default 5)" }
+                    limit: { type: ["number", "null"], description: "Number of recent orders to return (default 5)" }
                 }
             }
         }
@@ -522,7 +525,20 @@ function normName(s) {
     return String(s || "").trim().toLowerCase();
 }
 
-async function executeTool(name, args = {}) {
+function stripNullArgs(value) {
+    if (Array.isArray(value)) return value.map(stripNullArgs);
+    if (value && typeof value === "object") {
+        const out = {};
+        for (const [k, v] of Object.entries(value)) {
+            if (v !== null && v !== undefined) out[k] = stripNullArgs(v);
+        }
+        return out;
+    }
+    return value;
+}
+
+async function executeTool(name, rawArgs = {}) {
+    const args = stripNullArgs(rawArgs);
     try {
         switch (name) {
             case "manage_shopping_list": {
@@ -956,14 +972,41 @@ async function runGroceryAgent({ userText, validHistory, selectedMode, selectedL
     const toolsUsed = [];
 
     for (let step = 0; step < MAX_TOOL_STEPS; step++) {
-        const response = await createCompletionWithFallback({
-            reasoning_effort: effort,
-            messages,
-            tools: GROVIA_TOOLS,
-            tool_choice: "auto",
-            temperature: 0.72,
-            max_completion_tokens: 3200
-        }, true);
+        let response;
+        try {
+            response = await createCompletionWithFallback({
+                reasoning_effort: effort,
+                messages,
+                tools: GROVIA_TOOLS,
+                tool_choice: "auto",
+                temperature: 0.72,
+                max_completion_tokens: 3200
+            }, true);
+        } catch (err) {
+            const errCode = err?.error?.error?.code || err?.error?.code;
+            const failedGen = err?.error?.error?.failed_generation || err?.error?.failed_generation;
+            if (err.status === 400 && errCode === "tool_use_failed" && failedGen) {
+                try {
+                    const parsedFail = JSON.parse(failedGen);
+                    const fnName = parsedFail?.name;
+                    const safeArgs = stripNullArgs(parsedFail?.arguments || {});
+                    console.warn(`  [recover] Executing failed_generation tool -> ${fnName}(${JSON.stringify(safeArgs)})`);
+                    const result = await executeTool(fnName, safeArgs);
+                    if (fnName) toolsUsed.push(fnName);
+                    const callId = `recovered_${step}`;
+                    messages.push({
+                        role: "assistant",
+                        content: "",
+                        tool_calls: [{ id: callId, type: "function", function: { name: fnName, arguments: JSON.stringify(safeArgs) } }]
+                    });
+                    messages.push({ role: "tool", tool_call_id: callId, content: JSON.stringify(result) });
+                    continue;
+                } catch (recoverErr) {
+                    console.warn("  [recover] Could not recover tool_use_failed:", recoverErr.message);
+                }
+            }
+            throw err;
+        }
 
         const assistantMsg = response.choices[0]?.message;
         if (!assistantMsg) throw new Error("Empty model response.");

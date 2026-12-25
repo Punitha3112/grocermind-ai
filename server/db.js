@@ -850,6 +850,25 @@ export async function updateAdminPassword(username, newPassword) {
 // PRODUCTS CRUD
 // ============================================
 
+const SEARCH_STOP_WORDS = new Set([
+    "a", "an", "the", "for", "of", "in", "on", "to", "is", "me", "my",
+    "need", "want", "buy", "get", "price", "cost", "rate", "how", "much",
+    "kg", "g", "gm", "gms", "l", "ltr", "litre", "liter", "ml", "pack", "pcs", "piece"
+]);
+
+const SEARCH_SYNONYMS = {
+    veggies: ["produce", "vegetable", "vegetables", "veg"],
+    veggie: ["produce", "vegetable", "vegetables", "veg"],
+    veg: ["produce", "vegetable", "vegetables"],
+    vegetables: ["produce", "veg"],
+    fruits: ["produce", "fruit"],
+    fruit: ["produce", "fruits"],
+    promo: ["badge", "deal", "offer"],
+    offer: ["deal", "badge"],
+    masala: ["spice", "spices"],
+    spices: ["masala"]
+};
+
 export async function listProducts({ search = "", category = "", availableOnly = false, maxPrice = null } = {}) {
     const sql = getSql();
     if (!sql) return [];
@@ -860,19 +879,52 @@ export async function listProducts({ search = "", category = "", availableOnly =
     `;
     const q = String(search || "").trim().toLowerCase();
     const cat = String(category || "").trim().toLowerCase();
+    const tokens = q
+        .replace(/[^a-z0-9\s]/g, " ")
+        .split(/\s+/)
+        .filter(t => t.length >= 2 && !SEARCH_STOP_WORDS.has(t));
 
-    return rows
+    const filtered = rows
         .map(formatProductRow)
         .filter(p => {
             if (availableOnly && (!p.isAvailable || p.stock <= 0)) return false;
             if (cat && cat !== "all" && p.category.toLowerCase() !== cat) return false;
             if (typeof maxPrice === "number" && !Number.isNaN(maxPrice) && p.price > maxPrice) return false;
-            if (q) {
-                const hay = `${p.name} ${p.category} ${p.description} ${p.badge}`.toLowerCase();
-                if (!hay.includes(q)) return false;
-            }
             return true;
         });
+
+    if (!q) return filtered;
+
+    const scored = filtered
+        .map(p => {
+            const nameL = p.name.toLowerCase();
+            const catL = p.category.toLowerCase();
+            const badgeL = String(p.badge || "").toLowerCase();
+            const descL = String(p.description || "").toLowerCase();
+            const hay = `${nameL} ${catL} ${badgeL} ${descL} ${p.unit}`.toLowerCase();
+
+            let score = 0;
+            if (hay.includes(q)) score += 100;
+            if (nameL.includes(q)) score += 60;
+            if (badgeL && badgeL.includes(q)) score += 50;
+
+            for (const tok of tokens) {
+                if (nameL.includes(tok)) score += 25;
+                else if (badgeL && badgeL.includes(tok)) score += 22;
+                else if (catL.includes(tok)) score += 14;
+                else if (descL.includes(tok)) score += 10;
+                else {
+                    const syns = SEARCH_SYNONYMS[tok] || [];
+                    if (syns.some(s => hay.includes(s))) score += 8;
+                }
+            }
+
+            return { product: p, score };
+        })
+        .filter(entry => entry.score > 0)
+        .sort((a, b) => b.score - a.score);
+
+    return scored.map(entry => entry.product);
 }
 
 export async function getProductById(id) {
