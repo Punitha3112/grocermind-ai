@@ -2,8 +2,10 @@ import { useState, useEffect, useMemo, useCallback } from 'react'
 import {
   ShieldCheck, Lock, Eye, EyeOff, Plus, Pencil, Trash2,
   Package, ReceiptText, Wallet, AlertTriangle, LogOut,
-  Search, X, RefreshCw, KeyRound, MessageSquare, Check
+  Search, X, RefreshCw, KeyRound, MessageSquare, Check,
+  Tag, Download, Printer
 } from 'lucide-react'
+import BillModal from './BillModal'
 
 const CATEGORIES = [
   'Combo Meals',
@@ -12,10 +14,12 @@ const CATEGORIES = [
   'Pantry & Grains',
   'Bakery & Breakfast',
   'Snacks & Drinks',
-  'Household'
+  'Spices & Masalas',
+  'Beverages & Juices',
+  'Household & Care'
 ]
 
-const EMOJI_PRESETS = ['🧺', '🍿', '💪', '🍅', '🧅', '🥦', '🍌', '🥛', '🧀', '🥚', '🍚', '🫘', '🍞', '☕', '🥨', '🫙', '🍎', '🧈', '🍫', '🛒']
+const EMOJI_PRESETS = ['🧺', '🍿', '💪', '🍲', '🍅', '🧅', '🥔', '🥦', '🍎', '🍌', '🥛', '🧀', '🥚', '🧈', '🍚', '🫘', '🌾', '🍞', '☕', '🍫', '🌶️', '🍊', '🥥', '🧴']
 
 const EMPTY_FORM = {
   id: null,
@@ -75,9 +79,24 @@ export default function AdminView({
   const [tab, setTab] = useState('products')
   const [stats, setStats] = useState(null)
   const [orders, setOrders] = useState([])
+  const [coupons, setCoupons] = useState([])
   const [loadingDash, setLoadingDash] = useState(false)
   const [search, setSearch] = useState('')
   const [catFilter, setCatFilter] = useState('All')
+  const [selectedIds, setSelectedIds] = useState([])
+  const [inlineEdit, setInlineEdit] = useState(null) // { id, price, stock }
+  const [billOrder, setBillOrder] = useState(null)
+
+  // Coupon form
+  const [couponForm, setCouponForm] = useState({
+    code: '',
+    description: '',
+    discountType: 'percent',
+    discountValue: '10',
+    minOrder: '199',
+    maxDiscount: '100'
+  })
+  const [couponMsg, setCouponMsg] = useState('')
 
   // Product modal
   const [modalOpen, setModalOpen] = useState(false)
@@ -113,24 +132,168 @@ export default function AdminView({
     setLoadingDash(true)
     try {
       const headers = { Authorization: `Bearer ${activeToken}` }
-      const [sRes, oRes] = await Promise.all([
+      const [sRes, oRes, cRes] = await Promise.all([
         fetch(`${apiBase}/api/admin/stats`, { headers }),
-        fetch(`${apiBase}/api/admin/orders`, { headers })
+        fetch(`${apiBase}/api/admin/orders`, { headers }),
+        fetch(`${apiBase}/api/admin/coupons`, { headers })
       ])
-      if (sRes.status === 401 || oRes.status === 401) {
+      if (sRes.status === 401 || oRes.status === 401 || cRes.status === 401) {
         logout(true)
         return
       }
-      const sData = await sRes.json()
-      const oData = await oRes.json()
+      const [sData, oData, cData] = await Promise.all([sRes.json(), oRes.json(), cRes.json()])
       if (sData.ok) setStats(sData.stats)
       if (oData.ok) setOrders(oData.orders || [])
+      if (cData.ok) setCoupons(cData.coupons || [])
     } catch {
       showToast('Failed to load admin metrics')
     } finally {
       setLoadingDash(false)
     }
   }, [apiBase, logout, showToast])
+
+  function exportCatalogCsv() {
+    const rows = [
+      ['ID', 'Name', 'Category', 'Unit', 'Price (INR)', 'MRP (INR)', 'Stock', 'Available', 'Badge'],
+      ...products.map(p => [
+        p.id, p.name, p.category, p.unit, p.price, p.originalPrice ?? '', p.stock, p.isAvailable ? 'Yes' : 'No', p.badge || ''
+      ])
+    ]
+    const csv = '\uFEFF' + rows.map(r => r.map(c => `"${String(c ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n')
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }))
+    const a = document.createElement('a')
+    a.href = url
+    a.download = 'grocermind-catalog.csv'
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+    showToast('Exported catalog CSV')
+  }
+
+  function toggleSelectId(id) {
+    setSelectedIds(prev => (prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]))
+  }
+
+  function toggleSelectAll() {
+    if (selectedIds.length === filteredProducts.length && filteredProducts.length > 0) {
+      setSelectedIds([])
+    } else {
+      setSelectedIds(filteredProducts.map(p => p.id))
+    }
+  }
+
+  async function handleBulkDelete() {
+    if (selectedIds.length === 0) return
+    try {
+      const res = await fetch(`${apiBase}/api/admin/products/bulk-delete`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ ids: selectedIds })
+      })
+      if (res.status === 401) { logout(); return }
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'Bulk delete failed')
+      setSelectedIds([])
+      showToast(`Deleted ${data.deletedCount} product(s)`)
+      await Promise.all([onProductsChanged?.(), loadDashboard(token)])
+    } catch (err) {
+      showToast(err.message)
+    }
+  }
+
+  async function saveInlineEdit(productId) {
+    if (!inlineEdit || inlineEdit.id !== productId) return
+    try {
+      const res = await fetch(`${apiBase}/api/admin/products/${productId}`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          price: Number(inlineEdit.price),
+          stock: Math.max(0, Math.floor(Number(inlineEdit.stock) || 0))
+        })
+      })
+      if (res.status === 401) { logout(); return }
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'Quick edit failed')
+      setInlineEdit(null)
+      showToast(`Updated price/stock for ${data.product.name}`)
+      await Promise.all([onProductsChanged?.(), loadDashboard(token)])
+    } catch (err) {
+      showToast(err.message)
+    }
+  }
+
+  async function handleCreateCoupon(e) {
+    e.preventDefault()
+    setCouponMsg('')
+    try {
+      const res = await fetch(`${apiBase}/api/admin/coupons`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          code: couponForm.code.trim().toUpperCase(),
+          description: couponForm.description.trim(),
+          discountType: couponForm.discountType,
+          discountValue: Number(couponForm.discountValue),
+          minOrder: Number(couponForm.minOrder) || 0,
+          maxDiscount: couponForm.maxDiscount === '' ? null : Number(couponForm.maxDiscount),
+          isActive: true
+        })
+      })
+      if (res.status === 401) { logout(); return }
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'Could not create coupon')
+      setCouponForm({ code: '', description: '', discountType: 'percent', discountValue: '10', minOrder: '199', maxDiscount: '100' })
+      showToast(`Created coupon ${data.coupon.code}`)
+      loadDashboard(token)
+    } catch (err) {
+      setCouponMsg(err.message)
+    }
+  }
+
+  async function toggleCouponActive(coupon) {
+    try {
+      const res = await fetch(`${apiBase}/api/admin/coupons/${coupon.id}`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ isActive: !coupon.isActive })
+      })
+      if (res.status === 401) { logout(); return }
+      if (!res.ok) throw new Error('Update failed')
+      showToast(`${coupon.code} → ${!coupon.isActive ? 'Active' : 'Paused'}`)
+      loadDashboard(token)
+    } catch (err) {
+      showToast(err.message)
+    }
+  }
+
+  async function handleDeleteCoupon(coupon) {
+    try {
+      const res = await fetch(`${apiBase}/api/admin/coupons/${coupon.id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` }
+      })
+      if (res.status === 401) { logout(); return }
+      if (!res.ok) throw new Error('Delete failed')
+      showToast(`Deleted coupon ${coupon.code}`)
+      loadDashboard(token)
+    } catch (err) {
+      showToast(err.message)
+    }
+  }
 
   useEffect(() => {
     if (!token) {
@@ -449,10 +612,13 @@ export default function AdminView({
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
             <div className="sf-tabs">
               <button type="button" className={`sf-tab ${tab === 'products' ? 'active' : ''}`} onClick={() => setTab('products')}>
-                <Package size={14} /> Products
+                <Package size={14} /> Products ({products.length})
               </button>
               <button type="button" className={`sf-tab ${tab === 'orders' ? 'active' : ''}`} onClick={() => setTab('orders')}>
-                <ReceiptText size={14} /> Orders ({orders.length})
+                <ReceiptText size={14} /> Orders &amp; Bills ({orders.length})
+              </button>
+              <button type="button" className={`sf-tab ${tab === 'coupons' ? 'active' : ''}`} onClick={() => setTab('coupons')}>
+                <Tag size={14} /> Coupons ({coupons.length})
               </button>
               <button type="button" className={`sf-tab ${tab === 'security' ? 'active' : ''}`} onClick={() => setTab('security')}>
                 <KeyRound size={14} /> Security
@@ -514,6 +680,13 @@ export default function AdminView({
               <button
                 type="button"
                 className="sf-btn-secondary"
+                onClick={exportCatalogCsv}
+              >
+                <Download size={14} /> CSV
+              </button>
+              <button
+                type="button"
+                className="sf-btn-secondary"
                 onClick={() => { onProductsChanged?.(); loadDashboard(token) }}
               >
                 <RefreshCw size={14} className={loadingDash ? 'send-spinner' : ''} /> Refresh
@@ -523,10 +696,30 @@ export default function AdminView({
               </button>
             </div>
 
+            {selectedIds.length > 0 && (
+              <div className="bulk-bar">
+                <span>{selectedIds.length} product(s) selected</span>
+                <div className="row-btn-group">
+                  <button type="button" className="btn-ghost" onClick={() => setSelectedIds([])}>Clear</button>
+                  <button type="button" className="sf-btn-danger" onClick={handleBulkDelete}>
+                    <Trash2 size={14} /> Delete Selected
+                  </button>
+                </div>
+              </div>
+            )}
+
             <div className="admin-table-wrap">
               <table className="admin-table">
                 <thead>
                   <tr>
+                    <th style={{ width: 38 }}>
+                      <input
+                        type="checkbox"
+                        checked={filteredProducts.length > 0 && selectedIds.length === filteredProducts.length}
+                        onChange={toggleSelectAll}
+                        aria-label="Select all"
+                      />
+                    </th>
                     <th>Product</th>
                     <th>Category</th>
                     <th>Price / Cost</th>
@@ -538,77 +731,135 @@ export default function AdminView({
                 <tbody>
                   {filteredProducts.length === 0 ? (
                     <tr>
-                      <td colSpan={6} style={{ textAlign: 'center', padding: 30, color: 'var(--muted)' }}>
+                      <td colSpan={7} style={{ textAlign: 'center', padding: 30, color: 'var(--muted)' }}>
                         No products found. Click <strong>+ Add Product</strong> to create one.
                       </td>
                     </tr>
                   ) : (
-                    filteredProducts.map(product => (
-                      <tr key={product.id}>
-                        <td>
-                          <div className="admin-prod-cell">
-                            <div className="admin-prod-thumb">
-                              {product.imageUrl ? <img src={product.imageUrl} alt={product.name} /> : (product.emoji || '🛒')}
-                            </div>
-                            <div>
-                              <div style={{ fontWeight: 700 }}>{product.name}</div>
-                              <div style={{ fontSize: 11, color: 'var(--muted)' }}>
-                                #{product.id} · per {product.unit}
-                                {product.isFeatured ? ' · ⭐ Featured' : ''}
-                                {product.badge ? ` · ${product.badge}` : ''}
+                    filteredProducts.map(product => {
+                      const isEditingInline = inlineEdit?.id === product.id
+                      return (
+                        <tr key={product.id}>
+                          <td>
+                            <input
+                              type="checkbox"
+                              checked={selectedIds.includes(product.id)}
+                              onChange={() => toggleSelectId(product.id)}
+                              aria-label={`Select ${product.name}`}
+                            />
+                          </td>
+                          <td>
+                            <div className="admin-prod-cell">
+                              <div className="admin-prod-thumb">
+                                {product.imageUrl ? <img src={product.imageUrl} alt={product.name} /> : (product.emoji || '🛒')}
+                              </div>
+                              <div>
+                                <div style={{ fontWeight: 700 }}>{product.name}</div>
+                                <div style={{ fontSize: 11, color: 'var(--muted)' }}>
+                                  #{product.id} · per {product.unit}
+                                  {product.isFeatured ? ' · ⭐ Featured' : ''}
+                                  {product.badge ? ` · ${product.badge}` : ''}
+                                </div>
                               </div>
                             </div>
-                          </div>
-                        </td>
-                        <td><span className="order-item-tag">{product.category}</span></td>
-                        <td>
-                          <div style={{ fontFamily: "'Space Grotesk', sans-serif", fontWeight: 700, fontSize: 15 }}>
-                            ₹{product.price.toFixed(2)}
-                          </div>
-                          {product.originalPrice && product.originalPrice > product.price && (
-                            <div style={{ fontSize: 11, color: 'var(--muted)', textDecoration: 'line-through' }}>
-                              MRP ₹{product.originalPrice.toFixed(2)}
+                          </td>
+                          <td><span className="order-item-tag">{product.category}</span></td>
+                          <td>
+                            {isEditingInline ? (
+                              <input
+                                className="inline-edit-input"
+                                type="number"
+                                step="0.01"
+                                min="0"
+                                value={inlineEdit.price}
+                                onChange={e => setInlineEdit(prev => ({ ...prev, price: e.target.value }))}
+                                onKeyDown={e => { if (e.key === 'Enter') saveInlineEdit(product.id); if (e.key === 'Escape') setInlineEdit(null) }}
+                              />
+                            ) : (
+                              <div
+                                style={{ cursor: 'pointer' }}
+                                title="Click to quick-edit price & stock"
+                                onClick={() => setInlineEdit({ id: product.id, price: String(product.price), stock: String(product.stock) })}
+                              >
+                                <div style={{ fontFamily: "'Space Grotesk', sans-serif", fontWeight: 700, fontSize: 15 }}>
+                                  ₹{product.price.toFixed(2)}
+                                </div>
+                                {product.originalPrice && product.originalPrice > product.price && (
+                                  <div style={{ fontSize: 11, color: 'var(--muted)', textDecoration: 'line-through' }}>
+                                    MRP ₹{product.originalPrice.toFixed(2)}
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </td>
+                          <td>
+                            {isEditingInline ? (
+                              <input
+                                className="inline-edit-input"
+                                type="number"
+                                min="0"
+                                value={inlineEdit.stock}
+                                onChange={e => setInlineEdit(prev => ({ ...prev, stock: e.target.value }))}
+                                onKeyDown={e => { if (e.key === 'Enter') saveInlineEdit(product.id); if (e.key === 'Escape') setInlineEdit(null) }}
+                              />
+                            ) : (
+                              <span
+                                className={`status-chip ${product.stock === 0 ? 'cancelled' : product.stock <= 12 ? 'preparing' : 'completed'}`}
+                                style={{ cursor: 'pointer' }}
+                                title="Click to quick-edit price & stock"
+                                onClick={() => setInlineEdit({ id: product.id, price: String(product.price), stock: String(product.stock) })}
+                              >
+                                {product.stock} units
+                              </span>
+                            )}
+                          </td>
+                          <td>
+                            <button
+                              type="button"
+                              className={`status-chip ${product.isAvailable ? 'completed' : 'cancelled'}`}
+                              style={{ cursor: 'pointer' }}
+                              onClick={() => toggleAvailability(product)}
+                              title="Click to toggle availability"
+                            >
+                              {product.isAvailable ? 'Live' : 'Hidden'}
+                            </button>
+                          </td>
+                          <td style={{ textAlign: 'right' }}>
+                            <div className="row-btn-group">
+                              {isEditingInline ? (
+                                <>
+                                  <button type="button" className="mini-act" onClick={() => saveInlineEdit(product.id)} title="Save quick edit">
+                                    <Check size={14} style={{ color: 'var(--green)' }} />
+                                  </button>
+                                  <button type="button" className="mini-act" onClick={() => setInlineEdit(null)} title="Cancel">
+                                    <X size={14} />
+                                  </button>
+                                </>
+                              ) : (
+                                <>
+                                  <button
+                                    type="button"
+                                    className="mini-act"
+                                    onClick={() => openEditModal(product)}
+                                    title="Full edit product"
+                                  >
+                                    <Pencil size={14} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="mini-act danger"
+                                    onClick={() => setDeleteTarget(product)}
+                                    title="Delete product"
+                                  >
+                                    <Trash2 size={14} />
+                                  </button>
+                                </>
+                              )}
                             </div>
-                          )}
-                        </td>
-                        <td>
-                          <span className={`status-chip ${product.stock === 0 ? 'cancelled' : product.stock <= 12 ? 'preparing' : 'completed'}`}>
-                            {product.stock} units
-                          </span>
-                        </td>
-                        <td>
-                          <button
-                            type="button"
-                            className={`status-chip ${product.isAvailable ? 'completed' : 'cancelled'}`}
-                            style={{ cursor: 'pointer' }}
-                            onClick={() => toggleAvailability(product)}
-                            title="Click to toggle availability"
-                          >
-                            {product.isAvailable ? 'Live' : 'Hidden'}
-                          </button>
-                        </td>
-                        <td style={{ textAlign: 'right' }}>
-                          <div className="row-btn-group">
-                            <button
-                              type="button"
-                              className="mini-act"
-                              onClick={() => openEditModal(product)}
-                              title="Edit product"
-                            >
-                              <Pencil size={14} />
-                            </button>
-                            <button
-                              type="button"
-                              className="mini-act danger"
-                              onClick={() => setDeleteTarget(product)}
-                              title="Delete product"
-                            >
-                              <Trash2 size={14} />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))
+                          </td>
+                        </tr>
+                      )
+                    })
                   )}
                 </tbody>
               </table>
@@ -655,10 +906,19 @@ export default function AdminView({
                     ))}
                   </div>
                   <div className="order-card-bottom">
-                    <span className="order-meta">{order.notes ? `Note: “${order.notes}”` : 'No special notes'}</span>
-                    <strong style={{ fontFamily: "'Space Grotesk', sans-serif", fontSize: 16, color: 'var(--green)' }}>
-                      ₹{Number(order.total).toFixed(2)}
-                    </strong>
+                    <span className="order-meta">
+                      {order.invoiceNumber || order.orderCode} · {order.paymentMethod || 'UPI'}
+                      {Number(order.discountAmount || 0) > 0 ? ` · Saved ₹${Number(order.discountAmount).toFixed(0)} (${order.couponCode})` : ''}
+                      {order.notes ? ` · “${order.notes}”` : ''}
+                    </span>
+                    <div className="row-btn-group" style={{ alignItems: 'center' }}>
+                      <strong style={{ fontFamily: "'Space Grotesk', sans-serif", fontSize: 16, color: 'var(--green)', marginRight: 6 }}>
+                        ₹{Number(order.total).toFixed(2)}
+                      </strong>
+                      <button type="button" className="sf-btn-secondary" onClick={() => setBillOrder(order)}>
+                        <Printer size={13} /> View Bill
+                      </button>
+                    </div>
                   </div>
                 </div>
               ))}
@@ -666,7 +926,99 @@ export default function AdminView({
           )
         )}
 
-        {/* TAB 3: SECURITY */}
+        {/* TAB 3: COUPONS CRUD */}
+        {tab === 'coupons' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            <form className="order-card" onSubmit={handleCreateCoupon}>
+              <strong style={{ fontFamily: "'Space Grotesk', sans-serif", fontSize: 15 }}>Create Promo Coupon</strong>
+              {couponMsg && <div className="sf-error-box" style={{ margin: 0 }}>{couponMsg}</div>}
+              <div className="form-2col" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))' }}>
+                <input
+                  className="sf-input"
+                  value={couponForm.code}
+                  onChange={e => setCouponForm(p => ({ ...p, code: e.target.value.toUpperCase() }))}
+                  placeholder="Code (e.g. FEST20)"
+                  maxLength={20}
+                  required
+                />
+                <input
+                  className="sf-input"
+                  value={couponForm.description}
+                  onChange={e => setCouponForm(p => ({ ...p, description: e.target.value }))}
+                  placeholder="Short description"
+                  maxLength={140}
+                />
+                <select
+                  className="sf-select"
+                  value={couponForm.discountType}
+                  onChange={e => setCouponForm(p => ({ ...p, discountType: e.target.value }))}
+                >
+                  <option value="percent">Percent (%)</option>
+                  <option value="flat">Flat (₹)</option>
+                </select>
+                <input
+                  className="sf-input"
+                  type="number"
+                  min="1"
+                  value={couponForm.discountValue}
+                  onChange={e => setCouponForm(p => ({ ...p, discountValue: e.target.value }))}
+                  placeholder="Value"
+                  required
+                />
+                <input
+                  className="sf-input"
+                  type="number"
+                  min="0"
+                  value={couponForm.minOrder}
+                  onChange={e => setCouponForm(p => ({ ...p, minOrder: e.target.value }))}
+                  placeholder="Min order ₹"
+                />
+                <input
+                  className="sf-input"
+                  type="number"
+                  min="0"
+                  value={couponForm.maxDiscount}
+                  onChange={e => setCouponForm(p => ({ ...p, maxDiscount: e.target.value }))}
+                  placeholder="Max off ₹"
+                />
+              </div>
+              <div>
+                <button type="submit" className="sf-btn-primary">
+                  <Plus size={14} /> Add Coupon
+                </button>
+              </div>
+            </form>
+
+            <div className="coupon-grid">
+              {coupons.map(c => (
+                <div key={c.id} className="coupon-card">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                    <span className="coupon-code-big">{c.code}</span>
+                    <button
+                      type="button"
+                      className={`status-chip ${c.isActive ? 'completed' : 'cancelled'}`}
+                      style={{ cursor: 'pointer' }}
+                      onClick={() => toggleCouponActive(c)}
+                    >
+                      {c.isActive ? 'Active' : 'Paused'}
+                    </button>
+                  </div>
+                  <div style={{ fontSize: 12.5, color: 'var(--muted)' }}>{c.description || `${c.discountType === 'percent' ? `${c.discountValue}%` : `₹${c.discountValue}`} OFF`}</div>
+                  <div style={{ fontSize: 11.5, color: 'var(--text)' }}>
+                    Min ₹{c.minOrder}{c.maxDiscount ? ` · Max off ₹${c.maxDiscount}` : ''} · Used <strong>{c.usageCount}</strong>×
+                  </div>
+                  <div>
+                    <button type="button" className="sf-btn-danger" style={{ height: 32, fontSize: 11.5 }} onClick={() => handleDeleteCoupon(c)}>
+                      <Trash2 size={13} /> Delete
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* TAB 4: SECURITY */}
         {tab === 'security' && (
           <form className="admin-login-card" style={{ maxWidth: 460 }} onSubmit={handleChangePassword}>
             <h2 style={{ textAlign: 'left', marginBottom: 4 }}>Change Admin Password</h2>
@@ -929,6 +1281,14 @@ export default function AdminView({
             </div>
           </div>
         </div>
+      )}
+
+      {/* TAX INVOICE / BILL MODAL */}
+      {billOrder && (
+        <BillModal
+          order={billOrder}
+          onClose={() => setBillOrder(null)}
+        />
       )}
     </div>
   )

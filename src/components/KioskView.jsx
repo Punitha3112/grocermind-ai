@@ -1,17 +1,18 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect } from 'react'
 import {
-  Search, Plus, Minus, ShoppingBag, Trash2, CheckCircle2,
-  Sparkles, RefreshCw, X, Printer, ArrowRight, Flame, Package
+  Search, Plus, Minus, ShoppingBag, Trash2,
+  Sparkles, RefreshCw, X, ArrowRight, Flame, Package, Tag
 } from 'lucide-react'
+import BillModal from './BillModal'
 
 function getVisualClass(category) {
   const c = String(category || '').toLowerCase()
   if (c.includes('combo')) return 'vis-combo'
   if (c.includes('produce') || c.includes('veg') || c.includes('fruit')) return 'vis-produce'
   if (c.includes('dairy') || c.includes('egg')) return 'vis-dairy'
-  if (c.includes('pantry') || c.includes('grain')) return 'vis-pantry'
+  if (c.includes('pantry') || c.includes('grain') || c.includes('spice')) return 'vis-pantry'
   if (c.includes('bakery') || c.includes('breakfast')) return 'vis-bakery'
-  if (c.includes('snack') || c.includes('drink')) return 'vis-snacks'
+  if (c.includes('snack') || c.includes('drink') || c.includes('beverage') || c.includes('juice')) return 'vis-snacks'
   return 'vis-produce'
 }
 
@@ -34,11 +35,25 @@ export default function KioskView({
   const [sortBy, setSortBy] = useState('featured')
   const [onlyInStock, setOnlyInStock] = useState(false)
   const [orderType, setOrderType] = useState('Pickup')
+  const [paymentMethod, setPaymentMethod] = useState('UPI')
   const [customerName, setCustomerName] = useState('')
+  const [customerPhone, setCustomerPhone] = useState('')
   const [notes, setNotes] = useState('')
+  const [availableCoupons, setAvailableCoupons] = useState([])
+  const [couponInput, setCouponInput] = useState('')
+  const [appliedCoupon, setAppliedCoupon] = useState(null)
+  const [couponError, setCouponError] = useState('')
+  const [checkingCoupon, setCheckingCoupon] = useState(false)
   const [placing, setPlacing] = useState(false)
   const [receipt, setReceipt] = useState(null)
   const [mobileCartOpen, setMobileCartOpen] = useState(false)
+
+  useEffect(() => {
+    fetch(`${apiBase}/api/coupons`)
+      .then(r => r.json())
+      .then(d => { if (d?.ok && Array.isArray(d.coupons)) setAvailableCoupons(d.coupons) })
+      .catch(() => {})
+  }, [apiBase])
 
   const categories = useMemo(() => {
     const counts = new Map()
@@ -81,8 +96,21 @@ export default function KioskView({
     () => Math.round(cart.reduce((s, item) => s + item.product.price * item.qty, 0) * 100) / 100,
     [cart]
   )
-  const tax = useMemo(() => Math.round(subtotal * 0.05 * 100) / 100, [subtotal])
-  const grandTotal = useMemo(() => Math.round((subtotal + tax) * 100) / 100, [subtotal, tax])
+  const discountAmount = useMemo(() => {
+    if (!appliedCoupon || subtotal < Number(appliedCoupon.minOrder || 0)) return 0
+    let d = appliedCoupon.discountType === 'percent'
+      ? (subtotal * appliedCoupon.discountValue) / 100
+      : appliedCoupon.discountValue
+    if (appliedCoupon.maxDiscount !== null && appliedCoupon.maxDiscount > 0) {
+      d = Math.min(d, appliedCoupon.maxDiscount)
+    }
+    return Math.round(Math.min(d, subtotal) * 100) / 100
+  }, [appliedCoupon, subtotal])
+
+  const taxableAmount = useMemo(() => Math.max(0, Math.round((subtotal - discountAmount) * 100) / 100), [subtotal, discountAmount])
+  const cgst = useMemo(() => Math.round(taxableAmount * 0.025 * 100) / 100, [taxableAmount])
+  const sgst = useMemo(() => Math.round(taxableAmount * 0.025 * 100) / 100, [taxableAmount])
+  const grandTotal = useMemo(() => Math.round((taxableAmount + cgst + sgst) * 100) / 100, [taxableAmount, cgst, sgst])
   const totalUnits = useMemo(() => cart.reduce((s, item) => s + item.qty, 0), [cart])
 
   const comboDeal = useMemo(
@@ -90,16 +118,50 @@ export default function KioskView({
     [products]
   )
 
+  async function applyCouponCode(codeOverride) {
+    const code = String(codeOverride ?? couponInput).trim().toUpperCase()
+    if (!code) return
+    setCheckingCoupon(true)
+    setCouponError('')
+    try {
+      const res = await fetch(`${apiBase}/api/coupons/validate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code, subtotal })
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'Invalid coupon')
+      setAppliedCoupon(data.coupon)
+      setCouponInput(data.coupon.code)
+      showToast(`Applied ${data.coupon.code} — saved ₹${data.discountAmount.toFixed(0)}!`)
+    } catch (err) {
+      setAppliedCoupon(null)
+      setCouponError(err.message)
+    } finally {
+      setCheckingCoupon(false)
+    }
+  }
+
+  function removeCoupon() {
+    setAppliedCoupon(null)
+    setCouponInput('')
+    setCouponError('')
+  }
+
   async function handlePlaceOrder() {
     if (cart.length === 0 || placing) return
     setPlacing(true)
     try {
+      const activeCouponCode = appliedCoupon && subtotal >= Number(appliedCoupon.minOrder || 0) ? appliedCoupon.code : ''
       const res = await fetch(`${apiBase}/api/orders`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           customerName: customerName.trim() || 'Walk-in Guest',
+          customerPhone: customerPhone.trim(),
           orderType,
+          paymentMethod,
+          couponCode: activeCouponCode,
           notes: notes.trim(),
           items: cart.map(item => ({ productId: item.product.id, qty: item.qty }))
         })
@@ -110,10 +172,11 @@ export default function KioskView({
       setReceipt(data.order)
       onClearCart()
       setNotes('')
+      removeCoupon()
       setMobileCartOpen(false)
       onOrderPlaced?.(data.order)
       onRefreshProducts?.()
-      showToast(`Order ${data.order.orderCode} placed!`)
+      showToast(`Bill ${data.order.invoiceNumber} generated!`)
     } catch (err) {
       showToast(err.message || 'Could not place order')
     } finally {
@@ -388,24 +451,84 @@ export default function KioskView({
           </div>
 
           <div className="cart-footer">
-            <input
-              className="cart-input"
-              value={customerName}
-              onChange={e => setCustomerName(e.target.value)}
-              placeholder="Your name (optional)"
-              maxLength={60}
-            />
-            <input
-              className="cart-input"
-              value={notes}
-              onChange={e => setNotes(e.target.value)}
-              placeholder="Order note (e.g. ripe tomatoes)"
-              maxLength={200}
-            />
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+              <input
+                className="cart-input"
+                value={customerName}
+                onChange={e => setCustomerName(e.target.value)}
+                placeholder="Name (optional)"
+                maxLength={60}
+              />
+              <input
+                className="cart-input"
+                value={customerPhone}
+                onChange={e => setCustomerPhone(e.target.value)}
+                placeholder="Phone (for bill)"
+                maxLength={20}
+              />
+            </div>
+
+            <div className="coupon-box">
+              <input
+                className="cart-input"
+                value={couponInput}
+                onChange={e => { setCouponInput(e.target.value.toUpperCase()); setCouponError('') }}
+                placeholder="Promo code (FRESH10)"
+                maxLength={20}
+              />
+              {appliedCoupon ? (
+                <button type="button" className="coupon-apply-btn" style={{ color: 'var(--danger)', borderColor: 'rgba(248,113,113,0.4)' }} onClick={removeCoupon}>
+                  Remove
+                </button>
+              ) : (
+                <button type="button" className="coupon-apply-btn" disabled={checkingCoupon || cart.length === 0} onClick={() => applyCouponCode()}>
+                  <Tag size={11} /> Apply
+                </button>
+              )}
+            </div>
+
+            {availableCoupons.length > 0 && cart.length > 0 && (
+              <div className="coupon-chips">
+                {availableCoupons.slice(0, 3).map(c => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    className={`coupon-chip ${appliedCoupon?.code === c.code ? 'active' : ''}`}
+                    onClick={() => applyCouponCode(c.code)}
+                    title={c.description}
+                  >
+                    {c.code}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {couponError && (
+              <div style={{ fontSize: 10.5, color: 'var(--danger)', fontWeight: 600 }}>{couponError}</div>
+            )}
+
+            <div className="pay-row" role="group" aria-label="Payment method">
+              {['UPI', 'Card', 'Cash'].map(pm => (
+                <button
+                  key={pm}
+                  type="button"
+                  className={`pay-opt ${paymentMethod === pm ? 'active' : ''}`}
+                  onClick={() => setPaymentMethod(pm)}
+                >
+                  {pm}
+                </button>
+              ))}
+            </div>
 
             <div className="bill-lines">
               <div className="bill-row"><span>Subtotal</span><span>₹{subtotal.toFixed(2)}</span></div>
-              <div className="bill-row"><span>GST (5%)</span><span>₹{tax.toFixed(2)}</span></div>
+              {discountAmount > 0 && (
+                <div className="bill-row disc">
+                  <span>Discount ({appliedCoupon?.code})</span>
+                  <span>− ₹{discountAmount.toFixed(2)}</span>
+                </div>
+              )}
+              <div className="bill-row"><span>CGST (2.5%) + SGST (2.5%)</span><span>₹{(cgst + sgst).toFixed(2)}</span></div>
               <div className="bill-row total"><span>Total</span><span>₹{grandTotal.toFixed(2)}</span></div>
             </div>
 
@@ -415,7 +538,7 @@ export default function KioskView({
               disabled={cart.length === 0 || placing}
               onClick={handlePlaceOrder}
             >
-              {placing ? 'Placing Order…' : <>Place {orderType} Order · ₹{grandTotal.toFixed(0)} <ArrowRight size={16} /></>}
+              {placing ? 'Generating Bill…' : <>Place Order &amp; Generate Bill · ₹{grandTotal.toFixed(0)} <ArrowRight size={16} /></>}
             </button>
 
             <button type="button" className="ask-ai-link-btn" onClick={handleAskGroviaFromCart}>
@@ -431,55 +554,15 @@ export default function KioskView({
         <span>Bag ({totalUnits}) · ₹{grandTotal.toFixed(0)}</span>
       </button>
 
-      {/* ORDER RECEIPT CONFIRMATION MODAL */}
+      {/* TAX INVOICE / BILL CONFIRMATION MODAL */}
       {receipt && (
-        <div className="modal-backdrop" onClick={() => setReceipt(null)}>
-          <div className="receipt-card" onClick={e => e.stopPropagation()}>
-            <div className="receipt-check"><CheckCircle2 size={32} /></div>
-            <h2 style={{ fontFamily: "'Space Grotesk', sans-serif", margin: '0 0 2px' }}>Order Confirmed!</h2>
-            <p style={{ fontSize: 12.5, color: 'var(--muted)', margin: 0 }}>
-              Saved to Neon Postgres &amp; synced with Grovia AI
-            </p>
-            <div className="receipt-code">{receipt.orderCode}</div>
-            <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-              {receipt.customerName} · <strong>{receipt.orderType}</strong> · Status: <strong style={{ color: 'var(--gold)' }}>{receipt.status}</strong>
-            </div>
-
-            <div className="receipt-lines">
-              {(receipt.items || []).map((line, i) => (
-                <div key={i} className="receipt-line">
-                  <span>{line.emoji} {line.qty}× {line.name}</span>
-                  <strong>₹{Number(line.lineTotal).toFixed(2)}</strong>
-                </div>
-              ))}
-              <div className="receipt-line" style={{ color: 'var(--muted)', marginTop: 4 }}>
-                <span>Subtotal</span><span>₹{Number(receipt.subtotal).toFixed(2)}</span>
-              </div>
-              <div className="receipt-line" style={{ color: 'var(--muted)' }}>
-                <span>GST (5%)</span><span>₹{Number(receipt.tax).toFixed(2)}</span>
-              </div>
-              <div className="receipt-line grand">
-                <span>Grand Total</span><span>₹{Number(receipt.total).toFixed(2)}</span>
-              </div>
-            </div>
-
-            <div className="modal-actions" style={{ justifyContent: 'center' }}>
-              <button type="button" className="sf-btn-secondary" onClick={() => window.print()}>
-                <Printer size={14} /> Print
-              </button>
-              <button
-                type="button"
-                className="sf-btn-secondary"
-                onClick={() => { setReceipt(null); onViewHistory?.() }}
-              >
-                View History
-              </button>
-              <button type="button" className="sf-btn-primary" onClick={() => setReceipt(null)}>
-                New Order
-              </button>
-            </div>
-          </div>
-        </div>
+        <BillModal
+          order={receipt}
+          isFreshOrder
+          onClose={() => setReceipt(null)}
+          onViewHistory={() => { setReceipt(null); onViewHistory?.() }}
+          onNewOrder={() => setReceipt(null)}
+        />
       )}
     </div>
   )

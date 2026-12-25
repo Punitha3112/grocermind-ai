@@ -265,6 +265,271 @@ const SEED_PRODUCTS = [
         badge: "Hot Deal",
         is_featured: false,
         is_available: true
+    },
+    // ---- 18 ADDITIONAL ITEMS (TOTAL 36 PRODUCTS, 9 CATEGORIES) ----
+    {
+        name: "Biryani Feast Combo",
+        category: "Combo Meals",
+        price: 449,
+        original_price: 530,
+        unit: "bundle",
+        stock: 18,
+        emoji: "🍲",
+        description: "Aged Basmati Rice 1 kg, Biryani Masala, Fresh Mint, Ghee 200ml & Curd 500g.",
+        badge: "Chef Pick",
+        is_featured: true,
+        is_available: true
+    },
+    {
+        name: "Ooty Baby Potatoes",
+        category: "Fresh Produce",
+        price: 46,
+        original_price: 58,
+        unit: "kg",
+        stock: 65,
+        emoji: "🥔",
+        description: "Creamy farm-fresh baby potatoes perfect for dum aloo and crispy roast.",
+        badge: "Fresh",
+        is_featured: false,
+        is_available: true
+    },
+    {
+        name: "Fresh Green Broccoli",
+        category: "Fresh Produce",
+        price: 78,
+        original_price: 95,
+        unit: "piece",
+        stock: 26,
+        emoji: "🥦",
+        description: "Crunchy nutrient-rich broccoli florets ideal for stir-fry and pasta.",
+        badge: "Organic",
+        is_featured: false,
+        is_available: true
+    },
+    {
+        name: "Shimla Crisp Apples",
+        category: "Fresh Produce",
+        price: 179,
+        original_price: 220,
+        unit: "kg",
+        stock: 38,
+        emoji: "🍎",
+        description: "Naturally sweet Himalayan apples packed with crunch and fibre.",
+        badge: "Bestseller",
+        is_featured: false,
+        is_available: true
+    },
+    {
+        name: "Pure Desi Cow Ghee",
+        category: "Dairy & Eggs",
+        price: 345,
+        original_price: 399,
+        unit: "500ml jar",
+        stock: 24,
+        emoji: "🧈",
+        description: "Aromatic golden bilona cow ghee for dosa, pongal, and festive sweets.",
+        badge: "Pure",
+        is_featured: false,
+        is_available: true
+    },
+    {
+        name: "Salted Table Butter",
+        category: "Dairy & Eggs",
+        price: 58,
+        original_price: 62,
+        unit: "100g",
+        stock: 52,
+        emoji: "🧈",
+        description: "Creamy classic salted butter for toast, parathas, and baking.",
+        badge: null,
+        is_featured: false,
+        is_available: true
+    },
+    {
+        name: "Chakki Fresh Atta",
+        category: "Pantry & Grains",
+        price: 249,
+        original_price: 295,
+        unit: "5 kg bag",
+        stock: 40,
+        emoji: "🌾",
+        description: "100% MP whole wheat stone-ground flour for soft fluffy chapatis.",
+        badge: "Bestseller",
+        is_featured: false,
+        is_available: true
+    },
+    {
+        name: "White Chickpeas (Kabuli Chana)",
+        category: "Pantry & Grains",
+        price: 142,
+        original_price: 168,
+        unit: "kg",
+        stock: 35,
+        emoji: "🧆",
+        description: "Large protein-packed chickpeas for rich chole, hummus, and salads.",
+        badge: "High Protein",
+        is_featured: false,
+        is_available: true
+    },
+    {
+        name: "Idli & Dosa Batter",
+        category: "Bakery & Breakfast",
+        price: 62,
+        original_price: 75,
+        unit: "1 kg pack",
+        stock: 34,
+        emoji: "🥞",
+        description: "Stone-ground naturally fermented batter for fluffy idlis & crispy dosas.",
+        badge: "Fresh",
+        is_featured: false,
+        is_available: true
+    },
+    {
+        name: "Crunchy Peanut Butter",
+        category: "Bakery & Breakfast",
+        price: 215,
+        original_price: 260,
+        unit: "500g jar",
+        stock: 29,
+        emoji: "🥜",
+        description: "Zero added sugar roasted peanut spread with 30g protein per 100g.",
+        badge: "Popular",
+        is_featured: false,
+        is_available: true
+    },
+    {
+        name: "Dark Chocolate Almonds",
+        category: "Snacks & Drinks",
+        price: 189,
+        original_price: 230,
+        unit: "150g",
+        stock: 27,
+        emoji: "🍫",
+        description: "California roasted almonds coated in rich 70% dark cocoa.",
+        badge: "Hot Deal",
+        is_featured: false,
+        is_available: true
+    },
+    {
+        name: "Salted Banana Chips",
+        category: "Snacks & Drinks",
+        price: 75,
+        original_price: 90,
+        unit: "200g",
+        stock: 46,
+        emoji: "🍟",
+        description: "Authentic Kerala coconut-oil crisped nendran banana wafers.",
+        badge: null,
+        is_featured: false,
+        is_available: true
+    },
+    {
+        name: "Salem Turmeric Powder",
+        category: "Spices & Masalas",
+        price: 64,
+        original_price: 78,
+        unit: "200g",
+        stock: 60,
+        emoji: "🧂",
+        description: "High-curcumin aromatic haldi powder freshly milled without fillers.",
+        badge: "Pure",
+        is_featured: false,
+        is_available: true
+    },
+    {
+        name: "Guntur Red Chilli Powder",
+        category: "Spices & Masalas",
+        price: 88,
+        original_price: 105,
+        unit: "200g",
+        stock: 54,
+        emoji: "🌶️",
+        description: "Vibrant spicy Guntur mirchi powder for authentic South & North curries.",
+        badge: "Hot Deal",
+        is_featured: false,
+        is_available: true
+    },
+    {
+        name: "Royal Garam Masala",
+        category: "Spices & Masalas",
+        price: 92,
+        original_price: 110,
+        unit: "100g",
+        stock: 45,
+        emoji: "✨",
+        description: "Slow-roasted blend of 12 whole spices including cardamom, clove & mace.",
+        badge: "Chef Pick",
+        is_featured: false,
+        is_available: true
+    },
+    {
+        name: "Cold-Pressed Orange Juice",
+        category: "Beverages & Juices",
+        price: 120,
+        original_price: 145,
+        unit: "1 litre",
+        stock: 30,
+        emoji: "🍊",
+        description: "100% pure Valencia orange juice with zero added sugar or preservatives.",
+        badge: "Fresh",
+        is_featured: false,
+        is_available: true
+    },
+    {
+        name: "Tender Coconut Water",
+        category: "Beverages & Juices",
+        price: 45,
+        original_price: 55,
+        unit: "330ml can",
+        stock: 50,
+        emoji: "🥥",
+        description: "Naturally hydrating electrolyte-rich young coconut water.",
+        badge: "Popular",
+        is_featured: false,
+        is_available: true
+    },
+    {
+        name: "Lemon Dishwash Liquid",
+        category: "Household & Care",
+        price: 135,
+        original_price: 165,
+        unit: "750ml bottle",
+        stock: 42,
+        emoji: "🧴",
+        description: "Grease-cutting fresh lemon formula gentle on hands and tough on oil.",
+        badge: "Essential",
+        is_featured: false,
+        is_available: true
+    }
+];
+
+const SEED_COUPONS = [
+    {
+        code: "FRESH10",
+        description: "10% OFF orders above ₹199 (max ₹100)",
+        discount_type: "percent",
+        discount_value: 10,
+        min_order: 199,
+        max_discount: 100,
+        is_active: true
+    },
+    {
+        code: "SAVE50",
+        description: "Flat ₹50 OFF orders above ₹499",
+        discount_type: "flat",
+        discount_value: 50,
+        min_order: 499,
+        max_discount: 50,
+        is_active: true
+    },
+    {
+        code: "WELCOME15",
+        description: "15% OFF first basket above ₹299 (max ₹150)",
+        discount_type: "percent",
+        discount_value: 15,
+        min_order: 299,
+        max_discount: 150,
+        is_active: true
     }
 ];
 
@@ -291,17 +556,41 @@ function formatProductRow(row) {
 
 function formatOrderRow(row) {
     if (!row) return null;
+    const tax = Number(row.tax || 0);
     return {
         id: Number(row.id),
         orderCode: row.order_code,
+        invoiceNumber: row.invoice_number || `INV-${String(row.id).padStart(4, "0")}`,
         customerName: row.customer_name,
+        customerPhone: row.customer_phone || "",
         orderType: row.order_type,
+        paymentMethod: row.payment_method || "UPI",
+        couponCode: row.coupon_code || "",
+        discountAmount: Number(row.discount_amount || 0),
         items: Array.isArray(row.items) ? row.items : [],
         subtotal: Number(row.subtotal),
-        tax: Number(row.tax),
+        cgst: row.cgst !== undefined && row.cgst !== null ? Number(row.cgst) : Math.round((tax / 2) * 100) / 100,
+        sgst: row.sgst !== undefined && row.sgst !== null ? Number(row.sgst) : Math.round((tax / 2) * 100) / 100,
+        tax,
         total: Number(row.total),
         status: row.status,
         notes: row.notes || "",
+        createdAt: row.created_at
+    };
+}
+
+function formatCouponRow(row) {
+    if (!row) return null;
+    return {
+        id: Number(row.id),
+        code: row.code,
+        description: row.description || "",
+        discountType: row.discount_type,
+        discountValue: Number(row.discount_value),
+        minOrder: Number(row.min_order || 0),
+        maxDiscount: row.max_discount !== null && row.max_discount !== undefined ? Number(row.max_discount) : null,
+        isActive: Boolean(row.is_active),
+        usageCount: Number(row.usage_count || 0),
         createdAt: row.created_at
     };
 }
@@ -374,15 +663,63 @@ export async function initDb() {
         CREATE TABLE IF NOT EXISTS orders (
             id SERIAL PRIMARY KEY,
             order_code TEXT UNIQUE NOT NULL,
+            invoice_number TEXT,
             customer_name TEXT NOT NULL DEFAULT 'Walk-in Guest',
+            customer_phone TEXT DEFAULT '',
             order_type TEXT NOT NULL DEFAULT 'Pickup',
+            payment_method TEXT NOT NULL DEFAULT 'UPI',
+            coupon_code TEXT DEFAULT '',
+            discount_amount NUMERIC(10, 2) NOT NULL DEFAULT 0,
             items JSONB NOT NULL DEFAULT '[]'::jsonb,
             subtotal NUMERIC(10, 2) NOT NULL,
+            cgst NUMERIC(10, 2) NOT NULL DEFAULT 0,
+            sgst NUMERIC(10, 2) NOT NULL DEFAULT 0,
             tax NUMERIC(10, 2) NOT NULL DEFAULT 0,
             total NUMERIC(10, 2) NOT NULL,
             status TEXT NOT NULL DEFAULT 'Preparing',
             notes TEXT DEFAULT '',
             created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+    `;
+
+    // Safe migrations for existing orders table
+    await sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS invoice_number TEXT`;
+    await sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS customer_phone TEXT DEFAULT ''`;
+    await sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_method TEXT NOT NULL DEFAULT 'UPI'`;
+    await sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS coupon_code TEXT DEFAULT ''`;
+    await sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS discount_amount NUMERIC(10, 2) NOT NULL DEFAULT 0`;
+    await sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS cgst NUMERIC(10, 2) NOT NULL DEFAULT 0`;
+    await sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS sgst NUMERIC(10, 2) NOT NULL DEFAULT 0`;
+
+    await sql`
+        CREATE TABLE IF NOT EXISTS coupons (
+            id SERIAL PRIMARY KEY,
+            code TEXT UNIQUE NOT NULL,
+            description TEXT DEFAULT '',
+            discount_type TEXT NOT NULL CHECK (discount_type IN ('percent', 'flat')),
+            discount_value NUMERIC(10, 2) NOT NULL CHECK (discount_value > 0),
+            min_order NUMERIC(10, 2) NOT NULL DEFAULT 0,
+            max_discount NUMERIC(10, 2),
+            is_active BOOLEAN NOT NULL DEFAULT TRUE,
+            usage_count INTEGER NOT NULL DEFAULT 0,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+    `;
+
+    await sql`
+        CREATE TABLE IF NOT EXISTS invoices (
+            id SERIAL PRIMARY KEY,
+            invoice_number TEXT UNIQUE NOT NULL,
+            order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+            customer_name TEXT NOT NULL DEFAULT 'Walk-in Guest',
+            customer_phone TEXT DEFAULT '',
+            payment_method TEXT NOT NULL DEFAULT 'UPI',
+            subtotal NUMERIC(10, 2) NOT NULL,
+            discount_amount NUMERIC(10, 2) NOT NULL DEFAULT 0,
+            cgst NUMERIC(10, 2) NOT NULL DEFAULT 0,
+            sgst NUMERIC(10, 2) NOT NULL DEFAULT 0,
+            grand_total NUMERIC(10, 2) NOT NULL,
+            issued_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
     `;
 
@@ -417,23 +754,36 @@ export async function initDb() {
         }
     }
 
-    // Seed sample grocery catalog if empty
-    const prodCountRows = await sql`SELECT COUNT(*)::int AS cnt FROM products`;
-    if ((prodCountRows[0]?.cnt || 0) === 0) {
-        for (const p of SEED_PRODUCTS) {
-            await sql`
-                INSERT INTO products (
-                    name, category, price, original_price, unit, stock,
-                    emoji, description, badge, is_featured, is_available
-                )
-                VALUES (
-                    ${p.name}, ${p.category}, ${p.price}, ${p.original_price},
-                    ${p.unit}, ${p.stock}, ${p.emoji}, ${p.description},
-                    ${p.badge || ""}, ${p.is_featured}, ${p.is_available}
-                )
-            `;
-        }
-        console.log(`[db] Seeded ${SEED_PRODUCTS.length} initial products into Neon`);
+    // Idempotent seed: inserts any missing catalog items without duplicating existing ones
+    let addedProducts = 0;
+    for (const p of SEED_PRODUCTS) {
+        const inserted = await sql`
+            INSERT INTO products (
+                name, category, price, original_price, unit, stock,
+                emoji, description, badge, is_featured, is_available
+            )
+            SELECT
+                ${p.name}, ${p.category}, ${p.price}, ${p.original_price},
+                ${p.unit}, ${p.stock}, ${p.emoji}, ${p.description},
+                ${p.badge || ""}, ${p.is_featured}, ${p.is_available}
+            WHERE NOT EXISTS (
+                SELECT 1 FROM products WHERE LOWER(name) = LOWER(${p.name})
+            )
+            RETURNING id
+        `;
+        if (inserted.length > 0) addedProducts++;
+    }
+    if (addedProducts > 0) {
+        console.log(`[db] Seeded ${addedProducts} new product(s) into Neon`);
+    }
+
+    // Seed promo coupons if missing
+    for (const c of SEED_COUPONS) {
+        await sql`
+            INSERT INTO coupons (code, description, discount_type, discount_value, min_order, max_discount, is_active)
+            VALUES (${c.code}, ${c.description}, ${c.discount_type}, ${c.discount_value}, ${c.min_order}, ${c.max_discount}, ${c.is_active})
+            ON CONFLICT (code) DO NOTHING
+        `;
     }
 
     return true;
@@ -609,11 +959,131 @@ export async function deleteProduct(id) {
     return rows.length > 0;
 }
 
+export async function deleteProductsBulk(ids = []) {
+    const sql = getSql();
+    if (!sql) throw new Error("Database not configured.");
+    const cleanIds = ids.map(n => Number(n)).filter(n => Number.isInteger(n) && n > 0);
+    if (cleanIds.length === 0) return 0;
+    const rows = await sql`DELETE FROM products WHERE id = ANY(${cleanIds}::int[]) RETURNING id`;
+    return rows.length;
+}
+
 // ============================================
-// ORDERS (SELF-ORDER KIOSK)
+// COUPONS CRUD & SERVER-SIDE VALIDATION
 // ============================================
 
-export async function createOrder({ customerName, orderType, notes, items }) {
+export async function listCoupons({ activeOnly = false } = {}) {
+    const sql = getSql();
+    if (!sql) return [];
+    const rows = activeOnly
+        ? await sql`SELECT * FROM coupons WHERE is_active = TRUE ORDER BY min_order ASC, id ASC`
+        : await sql`SELECT * FROM coupons ORDER BY is_active DESC, id ASC`;
+    return rows.map(formatCouponRow);
+}
+
+export async function getCouponByCode(code) {
+    const sql = getSql();
+    if (!sql) return null;
+    const clean = String(code || "").trim().toUpperCase();
+    if (!clean) return null;
+    const rows = await sql`SELECT * FROM coupons WHERE UPPER(code) = ${clean} LIMIT 1`;
+    return rows.length ? formatCouponRow(rows[0]) : null;
+}
+
+export async function calculateCouponDiscount(code, subtotal) {
+    const clean = String(code || "").trim().toUpperCase();
+    if (!clean) return { coupon: null, discountAmount: 0, error: null };
+    const coupon = await getCouponByCode(clean);
+    if (!coupon) return { coupon: null, discountAmount: 0, error: `Coupon "${clean}" not found.` };
+    if (!coupon.isActive) return { coupon: null, discountAmount: 0, error: `Coupon "${clean}" is currently inactive.` };
+    if (subtotal < coupon.minOrder) {
+        return {
+            coupon: null,
+            discountAmount: 0,
+            error: `Add ₹${Math.ceil(coupon.minOrder - subtotal)} more to use ${clean} (min ₹${coupon.minOrder}).`
+        };
+    }
+    let discount = coupon.discountType === "percent"
+        ? (subtotal * coupon.discountValue) / 100
+        : coupon.discountValue;
+    if (coupon.maxDiscount !== null && coupon.maxDiscount > 0) {
+        discount = Math.min(discount, coupon.maxDiscount);
+    }
+    discount = Math.min(discount, subtotal);
+    discount = Math.round(discount * 100) / 100;
+    return { coupon, discountAmount: discount, error: null };
+}
+
+export async function createCoupon(input) {
+    const sql = getSql();
+    if (!sql) throw new Error("Database not configured.");
+    const code = String(input.code || "").trim().toUpperCase().replace(/[^A-Z0-9_-]/g, "");
+    if (code.length < 3 || code.length > 20) throw new Error("Coupon code must be 3–20 letters/numbers.");
+    const discountType = input.discountType === "flat" ? "flat" : "percent";
+    const discountValue = Number(input.discountValue);
+    if (!Number.isFinite(discountValue) || discountValue <= 0) throw new Error("Discount value must be > 0.");
+    if (discountType === "percent" && discountValue > 90) throw new Error("Percent discount cannot exceed 90%.");
+    const minOrder = Math.max(0, Number(input.minOrder) || 0);
+    const maxDiscount = input.maxDiscount === "" || input.maxDiscount === null || input.maxDiscount === undefined
+        ? null
+        : Math.max(0, Number(input.maxDiscount));
+
+    const rows = await sql`
+        INSERT INTO coupons (code, description, discount_type, discount_value, min_order, max_discount, is_active)
+        VALUES (
+            ${code},
+            ${String(input.description || "").trim().slice(0, 140)},
+            ${discountType},
+            ${discountValue},
+            ${minOrder},
+            ${maxDiscount},
+            ${input.isActive !== false}
+        )
+        RETURNING *
+    `;
+    return formatCouponRow(rows[0]);
+}
+
+export async function updateCoupon(id, input) {
+    const sql = getSql();
+    if (!sql) throw new Error("Database not configured.");
+    const existingRows = await sql`SELECT * FROM coupons WHERE id = ${Number(id)} LIMIT 1`;
+    if (!existingRows.length) return null;
+    const ex = formatCouponRow(existingRows[0]);
+    const discountType = input.discountType ? (input.discountType === "flat" ? "flat" : "percent") : ex.discountType;
+    const discountValue = input.discountValue !== undefined ? Number(input.discountValue) : ex.discountValue;
+    const minOrder = input.minOrder !== undefined ? Math.max(0, Number(input.minOrder) || 0) : ex.minOrder;
+    const maxDiscount = input.maxDiscount !== undefined
+        ? (input.maxDiscount === "" || input.maxDiscount === null ? null : Math.max(0, Number(input.maxDiscount)))
+        : ex.maxDiscount;
+
+    const rows = await sql`
+        UPDATE coupons
+        SET
+            description = ${input.description !== undefined ? String(input.description).trim().slice(0, 140) : ex.description},
+            discount_type = ${discountType},
+            discount_value = ${discountValue},
+            min_order = ${minOrder},
+            max_discount = ${maxDiscount},
+            is_active = ${input.isActive !== undefined ? Boolean(input.isActive) : ex.isActive}
+        WHERE id = ${Number(id)}
+        RETURNING *
+    `;
+    return rows.length ? formatCouponRow(rows[0]) : null;
+}
+
+export async function deleteCoupon(id) {
+    const sql = getSql();
+    if (!sql) throw new Error("Database not configured.");
+    const rows = await sql`DELETE FROM coupons WHERE id = ${Number(id)} RETURNING id`;
+    return rows.length > 0;
+}
+
+// ============================================
+// ORDERS & INVOICES (SELF-ORDER KIOSK + BILL)
+// ============================================
+
+export async function createOrder({ customerName, customerPhone, orderType, paymentMethod, couponCode, notes, items }) {
     const sql = getSql();
     if (!sql) throw new Error("Database not configured.");
     if (!Array.isArray(items) || items.length === 0) {
@@ -661,12 +1131,28 @@ export async function createOrder({ customerName, orderType, notes, items }) {
     }
 
     subtotal = Math.round(subtotal * 100) / 100;
-    const tax = Math.round(subtotal * 0.05 * 100) / 100; // 5% GST
-    const total = Math.round((subtotal + tax) * 100) / 100;
 
+    // Server-side coupon check (never trust client discount)
+    let appliedCoupon = null;
+    let discountAmount = 0;
+    if (couponCode && String(couponCode).trim()) {
+        const res = await calculateCouponDiscount(couponCode, subtotal);
+        if (res.error) throw new Error(res.error);
+        appliedCoupon = res.coupon;
+        discountAmount = res.discountAmount;
+    }
+
+    const taxableAmount = Math.max(0, Math.round((subtotal - discountAmount) * 100) / 100);
+    const cgst = Math.round(taxableAmount * 0.025 * 100) / 100; // 2.5% CGST
+    const sgst = Math.round(taxableAmount * 0.025 * 100) / 100; // 2.5% SGST
+    const tax = Math.round((cgst + sgst) * 100) / 100; // 5% total GST
+    const total = Math.round((taxableAmount + tax) * 100) / 100;
+
+    const year = new Date().getFullYear();
     const codeSuffix = String(Math.floor(1000 + Math.random() * 9000));
     const timeTag = String(Date.now()).slice(-3);
     const orderCode = `GRV-${codeSuffix}${timeTag}`;
+    const invoiceNumber = `INV-${year}-${codeSuffix}${timeTag}`;
 
     // Decrement product stocks
     for (const line of verifiedItems) {
@@ -677,19 +1163,36 @@ export async function createOrder({ customerName, orderType, notes, items }) {
         `;
     }
 
+    // Track coupon usage
+    if (appliedCoupon) {
+        await sql`UPDATE coupons SET usage_count = usage_count + 1 WHERE id = ${appliedCoupon.id}`;
+    }
+
     const allowedTypes = ["Pickup", "Delivery", "In-Store"];
     const safeType = allowedTypes.includes(orderType) ? orderType : "Pickup";
+    const allowedPay = ["UPI", "Card", "Cash"];
+    const safePay = allowedPay.includes(paymentMethod) ? paymentMethod : "UPI";
+    const safeName = String(customerName || "Walk-in Guest").trim().slice(0, 60) || "Walk-in Guest";
+    const safePhone = String(customerPhone || "").trim().slice(0, 20);
 
     const rows = await sql`
         INSERT INTO orders (
-            order_code, customer_name, order_type, items, subtotal, tax, total, status, notes
+            order_code, invoice_number, customer_name, customer_phone, order_type,
+            payment_method, coupon_code, discount_amount, items, subtotal, cgst, sgst, tax, total, status, notes
         )
         VALUES (
             ${orderCode},
-            ${String(customerName || "Walk-in Guest").trim().slice(0, 60) || "Walk-in Guest"},
+            ${invoiceNumber},
+            ${safeName},
+            ${safePhone},
             ${safeType},
+            ${safePay},
+            ${appliedCoupon ? appliedCoupon.code : ""},
+            ${discountAmount},
             ${JSON.stringify(verifiedItems)}::jsonb,
             ${subtotal},
+            ${cgst},
+            ${sgst},
             ${tax},
             ${total},
             'Preparing',
@@ -697,7 +1200,23 @@ export async function createOrder({ customerName, orderType, notes, items }) {
         )
         RETURNING *
     `;
-    return formatOrderRow(rows[0]);
+
+    const order = formatOrderRow(rows[0]);
+
+    // Store linked invoice record in Neon invoices table
+    await sql`
+        INSERT INTO invoices (
+            invoice_number, order_id, customer_name, customer_phone, payment_method,
+            subtotal, discount_amount, cgst, sgst, grand_total
+        )
+        VALUES (
+            ${invoiceNumber}, ${order.id}, ${safeName}, ${safePhone}, ${safePay},
+            ${subtotal}, ${discountAmount}, ${cgst}, ${sgst}, ${total}
+        )
+        ON CONFLICT (invoice_number) DO NOTHING
+    `;
+
+    return order;
 }
 
 export async function listOrders(limit = 50) {
@@ -819,6 +1338,14 @@ export async function getDashboardStats() {
         SELECT COUNT(*)::int AS total_chats FROM ai_history
     `;
 
+    const [couponStats] = await sql`
+        SELECT COUNT(*) FILTER (WHERE is_active = TRUE)::int AS active_coupons FROM coupons
+    `;
+
+    const [invStats] = await sql`
+        SELECT COUNT(*)::int AS total_invoices FROM invoices
+    `;
+
     return {
         totalProducts: prodStats?.total_products || 0,
         activeProducts: prodStats?.active_products || 0,
@@ -830,6 +1357,8 @@ export async function getDashboardStats() {
         preparingOrders: orderStats?.preparing_orders || 0,
         revenue: orderStats?.revenue || 0,
         avgOrderValue: orderStats?.avg_order_value || 0,
-        totalChats: chatStats?.total_chats || 0
+        totalChats: chatStats?.total_chats || 0,
+        activeCoupons: couponStats?.active_coupons || 0,
+        totalInvoices: invStats?.total_invoices || 0
     };
 }

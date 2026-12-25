@@ -17,6 +17,12 @@ import {
     createProduct,
     updateProduct,
     deleteProduct,
+    deleteProductsBulk,
+    listCoupons,
+    calculateCouponDiscount,
+    createCoupon,
+    updateCoupon,
+    deleteCoupon,
     createOrder,
     listOrders,
     updateOrderStatus,
@@ -1050,14 +1056,38 @@ app.get(["/orders", "/api/orders"], async (req, res) => {
     }
 });
 
+app.get(["/coupons", "/api/coupons"], async (_req, res) => {
+    try {
+        const coupons = await listCoupons({ activeOnly: true });
+        res.json({ ok: true, coupons });
+    } catch (err) {
+        console.error("GET /coupons error:", err);
+        res.status(500).json({ ok: false, error: err.message || "Failed to load coupons." });
+    }
+});
+
+app.post(["/coupons/validate", "/api/coupons/validate"], async (req, res) => {
+    try {
+        const code = String(req.body?.code || "").trim().toUpperCase();
+        const subtotal = Number(req.body?.subtotal) || 0;
+        if (!code) return res.status(400).json({ ok: false, error: "Enter a coupon code." });
+        const result = await calculateCouponDiscount(code, subtotal);
+        if (result.error) return res.status(400).json({ ok: false, error: result.error });
+        res.json({ ok: true, coupon: result.coupon, discountAmount: result.discountAmount });
+    } catch (err) {
+        console.error("POST /coupons/validate error:", err);
+        res.status(500).json({ ok: false, error: err.message || "Coupon check failed." });
+    }
+});
+
 app.post(["/orders", "/api/orders"], async (req, res) => {
     try {
-        const { customerName, orderType, notes, items } = req.body || {};
-        const order = await createOrder({ customerName, orderType, notes, items });
+        const { customerName, customerPhone, orderType, paymentMethod, couponCode, notes, items } = req.body || {};
+        const order = await createOrder({ customerName, customerPhone, orderType, paymentMethod, couponCode, notes, items });
 
         // Track order spend in Grovia's AI memory too!
         memory.budget.spent = Math.round(((memory.budget.spent || 0) + order.total) * 100) / 100;
-        const orderNote = `Ordered ${order.orderCode} (₹${order.total}) on ${new Date().toLocaleDateString()}`;
+        const orderNote = `Ordered ${order.orderCode} (${order.invoiceNumber}, ₹${order.total}, ${order.paymentMethod}) on ${new Date().toLocaleDateString()}`;
         memory.preferences.notes = [...(memory.preferences.notes || []).slice(-14), orderNote];
         saveMemory();
         await dbWriteQueue;
@@ -1194,6 +1224,59 @@ app.delete(["/admin/products/:id", "/api/admin/products/:id"], requireAdmin, asy
     } catch (err) {
         console.error("DELETE /admin/products/:id error:", err);
         res.status(500).json({ ok: false, error: err.message || "Failed to delete product." });
+    }
+});
+
+app.post(["/admin/products/bulk-delete", "/api/admin/products/bulk-delete"], requireAdmin, async (req, res) => {
+    try {
+        const ids = Array.isArray(req.body?.ids) ? req.body.ids : [];
+        const deletedCount = await deleteProductsBulk(ids);
+        res.json({ ok: true, deletedCount });
+    } catch (err) {
+        console.error("POST /admin/products/bulk-delete error:", err);
+        res.status(400).json({ ok: false, error: err.message || "Bulk delete failed." });
+    }
+});
+
+app.get(["/admin/coupons", "/api/admin/coupons"], requireAdmin, async (_req, res) => {
+    try {
+        const coupons = await listCoupons({ activeOnly: false });
+        res.json({ ok: true, coupons });
+    } catch (err) {
+        console.error("GET /admin/coupons error:", err);
+        res.status(500).json({ ok: false, error: err.message || "Failed to load coupons." });
+    }
+});
+
+app.post(["/admin/coupons", "/api/admin/coupons"], requireAdmin, async (req, res) => {
+    try {
+        const coupon = await createCoupon(req.body || {});
+        res.status(201).json({ ok: true, coupon });
+    } catch (err) {
+        console.error("POST /admin/coupons error:", err);
+        res.status(400).json({ ok: false, error: err.message || "Failed to create coupon." });
+    }
+});
+
+app.put(["/admin/coupons/:id", "/api/admin/coupons/:id"], requireAdmin, async (req, res) => {
+    try {
+        const coupon = await updateCoupon(req.params.id, req.body || {});
+        if (!coupon) return res.status(404).json({ ok: false, error: "Coupon not found." });
+        res.json({ ok: true, coupon });
+    } catch (err) {
+        console.error("PUT /admin/coupons/:id error:", err);
+        res.status(400).json({ ok: false, error: err.message || "Failed to update coupon." });
+    }
+});
+
+app.delete(["/admin/coupons/:id", "/api/admin/coupons/:id"], requireAdmin, async (req, res) => {
+    try {
+        const deleted = await deleteCoupon(req.params.id);
+        if (!deleted) return res.status(404).json({ ok: false, error: "Coupon not found." });
+        res.json({ ok: true, deleted: true });
+    } catch (err) {
+        console.error("DELETE /admin/coupons/:id error:", err);
+        res.status(500).json({ ok: false, error: err.message || "Failed to delete coupon." });
     }
 });
 

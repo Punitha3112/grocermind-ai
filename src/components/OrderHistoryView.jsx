@@ -1,8 +1,9 @@
 import { useState, useMemo } from 'react'
 import {
   ReceiptText, MessageSquare, RotateCcw, Search, RefreshCw,
-  Trash2, ArrowUpRight, Wallet, ShoppingBag, Sparkles
+  Trash2, ArrowUpRight, Wallet, ShoppingBag, Sparkles, Printer
 } from 'lucide-react'
+import BillModal from './BillModal'
 
 function formatDateTime(value) {
   if (!value) return '—'
@@ -38,6 +39,7 @@ export default function OrderHistoryView({
 }) {
   const [tab, setTab] = useState('orders')
   const [search, setSearch] = useState('')
+  const [billOrder, setBillOrder] = useState(null)
 
   const filteredOrders = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -148,9 +150,9 @@ export default function OrderHistoryView({
                   <div key={order.id} className="order-card">
                     <div className="order-card-top">
                       <div>
-                        <div className="order-code">{order.orderCode}</div>
+                        <div className="order-code">{order.invoiceNumber || order.orderCode} <span style={{ fontSize: 12, color: 'var(--muted)', fontWeight: 500 }}>· {order.orderCode}</span></div>
                         <div className="order-meta">
-                          {order.customerName} · {order.orderType} · {formatDateTime(order.createdAt)}
+                          {order.customerName}{order.customerPhone ? ` (${order.customerPhone})` : ''} · {order.orderType} · {order.paymentMethod || 'UPI'} · {formatDateTime(order.createdAt)}
                         </div>
                       </div>
                       <span className={`status-chip ${statusClass}`}>{order.status}</span>
@@ -172,12 +174,21 @@ export default function OrderHistoryView({
 
                     <div className="order-card-bottom">
                       <div style={{ fontSize: 12.5, color: 'var(--muted)' }}>
-                        Subtotal ₹{Number(order.subtotal).toFixed(2)} + GST ₹{Number(order.tax).toFixed(2)} ·{' '}
+                        Subtotal ₹{Number(order.subtotal).toFixed(2)}
+                        {Number(order.discountAmount || 0) > 0 && (
+                          <span style={{ color: 'var(--green)', fontWeight: 700 }}> − ₹{Number(order.discountAmount).toFixed(2)} ({order.couponCode})</span>
+                        )}
+                        {' '}+ GST ₹{Number(order.tax).toFixed(2)} ·{' '}
                         <strong style={{ color: 'var(--text)', fontSize: 15 }}>₹{Number(order.total).toFixed(2)}</strong>
                       </div>
-                      <button type="button" className="sf-btn-secondary" onClick={() => onReorder(order)}>
-                        <RotateCcw size={13} /> Reorder to Bag
-                      </button>
+                      <div className="row-btn-group">
+                        <button type="button" className="sf-btn-primary" style={{ height: 36, fontSize: 12 }} onClick={() => setBillOrder(order)}>
+                          <Printer size={13} /> View / Print Bill
+                        </button>
+                        <button type="button" className="sf-btn-secondary" onClick={() => onReorder(order)}>
+                          <RotateCcw size={13} /> Reorder
+                        </button>
+                      </div>
                     </div>
                   </div>
                 )
@@ -233,6 +244,12 @@ export default function OrderHistoryView({
           )
         )}
       </div>
+      {billOrder && (
+        <BillModal
+          order={billOrder}
+          onClose={() => setBillOrder(null)}
+        />
+      )}
     </div>
   )
 }

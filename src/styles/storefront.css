@@ -1263,3 +1263,170 @@
 @media print {
   .sidebar, .topbar, .scene-bg, .modal-actions { display: none !important; }
 }
+
+/* ---- TAX INVOICE / BILL MODAL ---- */
+.bill-modal {
+  position: relative;
+  width: 100%;
+  max-width: 540px;
+  max-height: 92vh;
+  overflow-y: auto;
+  border-radius: 24px;
+  padding: 24px 22px 20px;
+  background: var(--menu-bg);
+  border: 1px solid rgba(0, 255, 136, 0.44);
+  box-shadow: 0 30px 90px rgba(0, 0, 0, 0.65);
+}
+.bill-close-btn {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+}
+.bill-head { text-align: center; margin-bottom: 14px; }
+.bill-head h2 { font-family: 'Space Grotesk', sans-serif; font-size: 20px; margin: 0 0 3px; }
+.bill-sub { font-size: 11.5px; color: var(--muted); margin: 0 0 10px; }
+.bill-badges { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 7px; }
+.bill-meta-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  padding: 11px 13px;
+  border-radius: 13px;
+  border: 1px solid var(--line);
+  background: rgba(0, 255, 136, 0.06);
+  font-size: 12px;
+  margin-bottom: 12px;
+}
+.bill-meta-grid span { display: block; font-size: 10px; font-weight: 800; letter-spacing: 0.7px; text-transform: uppercase; color: var(--green); }
+.bill-meta-grid strong { display: block; margin-top: 2px; color: var(--text); }
+.bill-meta-grid small { display: block; color: var(--muted); font-size: 11px; margin-top: 1px; }
+
+.bill-table-wrap {
+  border-radius: 13px;
+  border: 1px solid var(--line);
+  overflow: hidden;
+  margin-bottom: 12px;
+}
+.bill-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.bill-table th {
+  padding: 8px 10px;
+  background: rgba(0, 0, 0, 0.22);
+  color: var(--muted);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+}
+.app.light .bill-table th { background: rgba(0, 150, 75, 0.08); }
+.bill-table td { padding: 8px 10px; border-bottom: 1px solid var(--line); }
+.bill-table tr:last-child td { border-bottom: 0; }
+.bill-table small { color: var(--muted); }
+
+.bill-summary {
+  padding: 10px 13px;
+  border-radius: 13px;
+  border: 1px dashed var(--line);
+  background: rgba(0, 0, 0, 0.18);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12.5px;
+  margin-bottom: 12px;
+}
+.app.light .bill-summary { background: rgba(0, 150, 75, 0.06); }
+.bill-row.disc { color: var(--green); font-weight: 700; }
+.bill-note { font-size: 11.5px; color: var(--muted); margin-bottom: 12px; text-align: left; }
+.bill-actions { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+.bill-footer-links { display: flex; justify-content: center; gap: 10px; }
+
+/* ---- KIOSK COUPON & PAYMENT ---- */
+.coupon-box { display: flex; gap: 6px; }
+.coupon-box .cart-input { flex: 1; text-transform: uppercase; font-weight: 700; letter-spacing: 0.6px; }
+.coupon-apply-btn {
+  padding: 0 12px;
+  border-radius: 11px;
+  border: 1px solid rgba(0, 255, 136, 0.44);
+  background: rgba(0, 255, 136, 0.14);
+  color: var(--green);
+  font-size: 11.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.coupon-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.coupon-chip {
+  padding: 3px 8px;
+  border-radius: 99px;
+  border: 1px dashed var(--gold-edge);
+  background: var(--gold-soft);
+  color: var(--gold);
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.coupon-chip.active { background: var(--green); color: #021d0f; border-style: solid; border-color: var(--green); }
+.pay-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+.pay-opt {
+  padding: 6px 4px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.pay-opt.active { color: var(--green); border-color: var(--green); background: rgba(0, 255, 136, 0.14); }
+
+/* ---- ADMIN BULK BAR & COUPON GRID ---- */
+.bulk-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 14px;
+  margin-bottom: 10px;
+  border-radius: 13px;
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  background: rgba(239, 68, 68, 0.12);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+.inline-edit-input {
+  width: 78px;
+  padding: 5px 7px;
+  border-radius: 8px;
+  border: 1px solid var(--green);
+  background: rgba(0, 0, 0, 0.25);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 700;
+  outline: none;
+}
+.app.light .inline-edit-input { background: #fff; }
+.coupon-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+}
+.coupon-card {
+  padding: 16px;
+  border-radius: 18px;
+  border: 1px dashed var(--gold-edge);
+  background: var(--card);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.coupon-code-big {
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  color: var(--gold);
+}
+
+@media (max-width: 560px) {
+  .bill-actions { grid-template-columns: 1fr; }
+  .bill-meta-grid { grid-template-columns: 1fr; }
+}
