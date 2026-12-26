@@ -96,6 +96,8 @@ export default function AdminView({
   const [loadingDash, setLoadingDash] = useState(false)
   const [search, setSearch] = useState('')
   const [catFilter, setCatFilter] = useState('All')
+  const [lowStockOnly, setLowStockOnly] = useState(false)
+  const [showRevenuePanel, setShowRevenuePanel] = useState(false)
   const [selectedIds, setSelectedIds] = useState([])
   const [inlineEdit, setInlineEdit] = useState(null) // { id, price, stock }
   const [billOrder, setBillOrder] = useState(null)
@@ -538,13 +540,64 @@ export default function AdminView({
   const filteredProducts = useMemo(() => {
     const q = search.trim().toLowerCase()
     return products.filter(p => {
+      if (lowStockOnly && p.isAvailable && p.stock > 12) return false
       if (catFilter !== 'All' && p.category !== catFilter) return false
       if (q) {
         return `${p.name} ${p.category} ${p.badge}`.toLowerCase().includes(q)
       }
       return true
     })
-  }, [products, search, catFilter])
+  }, [products, search, catFilter, lowStockOnly])
+
+  const revenueBreakdown = useMemo(() => {
+    const valid = orders.filter(o => o.status !== 'Cancelled')
+    const byPay = { UPI: 0, Card: 0, Cash: 0 }
+    let gst = 0
+    let discounts = 0
+    const itemTotals = new Map()
+    for (const o of valid) {
+      const pm = byPay[o.paymentMethod] !== undefined ? o.paymentMethod : 'UPI'
+      byPay[pm] += Number(o.total || 0)
+      gst += Number(o.tax || 0)
+      discounts += Number(o.discountAmount || 0)
+      for (const it of o.items || []) {
+        const prev = itemTotals.get(it.name) || { name: it.name, emoji: it.emoji || '🛒', qty: 0, revenue: 0 }
+        prev.qty += Number(it.qty || 0)
+        prev.revenue += Number(it.lineTotal || 0)
+        itemTotals.set(it.name, prev)
+      }
+    }
+    const topItems = Array.from(itemTotals.values()).sort((a, b) => b.revenue - a.revenue).slice(0, 5)
+    return { count: valid.length, byPay, gst, discounts, topItems }
+  }, [orders])
+
+  function handleKpiClick(kind) {
+    if (kind === 'products') {
+      setTab('products')
+      setLowStockOnly(false)
+      setShowRevenuePanel(false)
+      setCatFilter('All')
+      setSearch('')
+    } else if (kind === 'low-stock') {
+      setTab('products')
+      setLowStockOnly(true)
+      setShowRevenuePanel(false)
+      setCatFilter('All')
+      setSearch('')
+    } else if (kind === 'revenue') {
+      setTab('orders')
+      setLowStockOnly(false)
+      setShowRevenuePanel(true)
+    } else if (kind === 'orders') {
+      setTab('orders')
+      setLowStockOnly(false)
+      setShowRevenuePanel(false)
+    } else if (kind === 'chats') {
+      setTab('history')
+      setLowStockOnly(false)
+      setShowRevenuePanel(false)
+    }
+  }
 
   // ---- AUTH GATE ----
   if (checkingAuth) {
@@ -668,35 +721,60 @@ export default function AdminView({
           </div>
         </div>
 
-        {/* KPI STRIP */}
+        {/* KPI STRIP (CLICKABLE QUICK NAVIGATION & FILTERS) */}
         <div className="kpi-grid">
-          <div className="kpi-card">
+          <button
+            type="button"
+            className={`kpi-card kpi-btn ${tab === 'products' && !lowStockOnly ? 'active' : ''}`}
+            onClick={() => handleKpiClick('products')}
+            title="Show all products"
+          >
             <div className="kpi-label"><span>Products</span><Package size={14} /></div>
             <div className="kpi-value">{stats?.totalProducts ?? products.length}</div>
-            <div className="kpi-sub">{stats?.categories ?? 0} categories</div>
-          </div>
-          <div className="kpi-card">
+            <div className="kpi-sub">{stats?.categories ?? 0} categories →</div>
+          </button>
+          <button
+            type="button"
+            className={`kpi-card kpi-btn ${tab === 'orders' && showRevenuePanel ? 'active' : ''}`}
+            onClick={() => handleKpiClick('revenue')}
+            title="Open live revenue breakdown"
+          >
             <div className="kpi-label"><span>Revenue</span><Wallet size={14} /></div>
             <div className="kpi-value">₹{Number(stats?.revenue ?? 0).toFixed(0)}</div>
-            <div className="kpi-sub">Avg ₹{Number(stats?.avgOrderValue ?? 0).toFixed(0)}/order</div>
-          </div>
-          <div className="kpi-card">
+            <div className="kpi-sub">Avg ₹{Number(stats?.avgOrderValue ?? 0).toFixed(0)}/order →</div>
+          </button>
+          <button
+            type="button"
+            className={`kpi-card kpi-btn ${tab === 'orders' && !showRevenuePanel ? 'active' : ''}`}
+            onClick={() => handleKpiClick('orders')}
+            title="View all orders & bills"
+          >
             <div className="kpi-label"><span>Orders</span><ReceiptText size={14} /></div>
             <div className="kpi-value">{stats?.totalOrders ?? orders.length}</div>
-            <div className="kpi-sub">{stats?.preparingOrders ?? 0} preparing</div>
-          </div>
-          <div className="kpi-card">
+            <div className="kpi-sub">{stats?.preparingOrders ?? 0} preparing →</div>
+          </button>
+          <button
+            type="button"
+            className={`kpi-card kpi-btn ${tab === 'products' && lowStockOnly ? 'active gold' : ''}`}
+            onClick={() => handleKpiClick('low-stock')}
+            title="Filter low stock & unavailable products"
+          >
             <div className="kpi-label"><span>Low Stock</span><AlertTriangle size={14} style={{ color: 'var(--gold)' }} /></div>
             <div className="kpi-value" style={{ color: (stats?.lowStock || 0) > 0 ? 'var(--gold)' : 'var(--text)' }}>
               {stats?.lowStock ?? 0}
             </div>
-            <div className="kpi-sub">{stats?.outOfStock ?? 0} unavailable</div>
-          </div>
-          <div className="kpi-card">
+            <div className="kpi-sub">{stats?.outOfStock ?? 0} unavailable →</div>
+          </button>
+          <button
+            type="button"
+            className={`kpi-card kpi-btn ${tab === 'history' ? 'active' : ''}`}
+            onClick={() => handleKpiClick('chats')}
+            title="View all AI chat history"
+          >
             <div className="kpi-label"><span>AI Chats</span><MessageSquare size={14} /></div>
-            <div className="kpi-value">{stats?.totalChats ?? 0}</div>
-            <div className="kpi-sub">Stored in Neon</div>
-          </div>
+            <div className="kpi-value">{stats?.totalChats ?? chats.length}</div>
+            <div className="kpi-sub">Stored in Neon →</div>
+          </button>
         </div>
 
         {/* TAB 1: PRODUCTS CRUD */}
@@ -733,6 +811,15 @@ export default function AdminView({
                 <Plus size={15} /> Add Product
               </button>
             </div>
+
+            {lowStockOnly && (
+              <div className="kpi-filter-banner">
+                <span><AlertTriangle size={14} /> Showing <strong>Low Stock &amp; Unavailable</strong> items ({filteredProducts.length}) — click a stock badge to restock!</span>
+                <button type="button" className="sf-btn-secondary" style={{ height: 30, fontSize: 11.5 }} onClick={() => setLowStockOnly(false)}>
+                  Show All Products
+                </button>
+              </div>
+            )}
 
             {selectedIds.length > 0 && (
               <div className="bulk-bar">
@@ -907,7 +994,41 @@ export default function AdminView({
 
         {/* TAB 2: ORDERS MANAGER */}
         {tab === 'orders' && (
-          orders.length === 0 ? (
+          <>
+            {showRevenuePanel && (
+              <div className="rev-panel">
+                <div className="rev-panel-head">
+                  <div>
+                    <h3>Live Revenue Breakdown</h3>
+                    <p>{revenueBreakdown.count} active bill(s) · excl. cancelled orders</p>
+                  </div>
+                  <button type="button" className="mini-icon-btn" onClick={() => setShowRevenuePanel(false)} title="Close breakdown">
+                    <X size={16} />
+                  </button>
+                </div>
+                <div className="rev-metrics-row">
+                  <div className="rev-mini-box"><span>UPI Payments</span><strong>₹{revenueBreakdown.byPay.UPI.toFixed(2)}</strong></div>
+                  <div className="rev-mini-box"><span>Card Payments</span><strong>₹{revenueBreakdown.byPay.Card.toFixed(2)}</strong></div>
+                  <div className="rev-mini-box"><span>Cash Payments</span><strong>₹{revenueBreakdown.byPay.Cash.toFixed(2)}</strong></div>
+                  <div className="rev-mini-box"><span>GST Collected (5%)</span><strong>₹{revenueBreakdown.gst.toFixed(2)}</strong></div>
+                  <div className="rev-mini-box"><span>Coupon Discounts</span><strong style={{ color: 'var(--gold)' }}>₹{revenueBreakdown.discounts.toFixed(2)}</strong></div>
+                </div>
+                {revenueBreakdown.topItems.length > 0 && (
+                  <div className="rev-top-items">
+                    <span className="preview-label">Top Selling Items</span>
+                    <div className="order-items-strip" style={{ marginTop: 6 }}>
+                      {revenueBreakdown.topItems.map((it, idx) => (
+                        <span key={idx} className="order-item-tag">
+                          {it.emoji} {it.name} · {it.qty} sold · <strong>₹{it.revenue.toFixed(0)}</strong>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {orders.length === 0 ? (
             <div className="empty-state">
               <ReceiptText size={32} style={{ color: 'var(--green)' }} />
               <h3>No orders yet</h3>
@@ -961,7 +1082,8 @@ export default function AdminView({
                 </div>
               ))}
             </div>
-          )
+          )}
+          </>
         )}
 
         {/* TAB 2B: AI CHAT HISTORY (OWNER ONLY) */}

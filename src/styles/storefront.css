@@ -1680,3 +1680,102 @@
   line-height: 1.45;
 }
 .spin-icon { animation: orbitSpin 0.9s linear infinite; }
+
+/* ---- CLICKABLE KPI CARDS & REVENUE BREAKDOWN PANEL ---- */
+.kpi-btn {
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
+}
+.kpi-btn:hover {
+  transform: translateY(-3px);
+  border-color: var(--green);
+  background: var(--card-hover);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.28), 0 0 20px rgba(0, 255, 136, 0.14);
+}
+.kpi-btn.active {
+  border-color: var(--green);
+  box-shadow: 0 0 0 1px var(--green), 0 12px 28px rgba(0, 255, 136, 0.18);
+  background: linear-gradient(145deg, rgba(0, 255, 136, 0.14), rgba(0, 212, 255, 0.06));
+}
+.kpi-btn.active.gold {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 1px var(--gold), 0 12px 28px rgba(255, 209, 102, 0.16);
+  background: linear-gradient(145deg, rgba(255, 209, 102, 0.16), rgba(0, 0, 0, 0.08));
+}
+
+.kpi-filter-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 14px;
+  margin-bottom: 10px;
+  border-radius: 13px;
+  border: 1px solid var(--gold-edge);
+  background: var(--gold-soft);
+  color: var(--gold);
+  font-size: 12.5px;
+}
+.kpi-filter-banner span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.rev-panel {
+  border-radius: 20px;
+  border: 1px solid rgba(0, 255, 136, 0.36);
+  background: var(--card);
+  padding: 16px 18px;
+  margin-bottom: 14px;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.22);
+}
+.rev-panel-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.rev-panel-head h3 {
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 16px;
+  margin: 0;
+}
+.rev-panel-head p {
+  font-size: 11.5px;
+  color: var(--muted);
+  margin: 2px 0 0;
+}
+.rev-metrics-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+  gap: 9px;
+}
+.rev-mini-box {
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: rgba(0, 0, 0, 0.2);
+}
+.app.light .rev-mini-box { background: rgba(0, 150, 75, 0.06); }
+.rev-mini-box span {
+  display: block;
+  font-size: 10.5px;
+  color: var(--muted);
+  margin-bottom: 3px;
+}
+.rev-mini-box strong {
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 16px;
+  color: var(--green);
+}
+.rev-top-items {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line);
+}
