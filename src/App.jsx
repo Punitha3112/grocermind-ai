@@ -16,9 +16,26 @@ import {
 import KioskView from './components/KioskView'
 import OrderHistoryView from './components/OrderHistoryView'
 import AdminView from './components/AdminView'
+import MobilePayView from './components/MobilePayView'
 import './styles/storefront.css'
 
 const API_BASE = (import.meta.env.VITE_API_URL || (import.meta.env.DEV ? 'http://localhost:5001' : '')).replace(/\/+$/, '')
+
+function isAdminRoute() {
+  if (typeof window === 'undefined') return false
+  const p = window.location.pathname.replace(/\/+$/, '').toLowerCase()
+  const h = window.location.hash.toLowerCase()
+  const q = new URLSearchParams(window.location.search)
+  return p === '/admin' || h === '#admin' || h === '#/admin' || q.has('admin')
+}
+
+function getPaySessionIdFromUrl() {
+  if (typeof window === 'undefined') return ''
+  const m = window.location.pathname.match(/^\/pay\/([^/?#]+)/i)
+  if (m && m[1]) return decodeURIComponent(m[1])
+  const q = new URLSearchParams(window.location.search)
+  return q.get('pay') || ''
+}
 
 const FUNNY_GROCERY_LINES = [
   'Arguing with onions without crying',
@@ -716,16 +733,12 @@ function App() {
   const [voiceCaption, setVoiceCaption] = useState('')
   const [voicePaused, setVoicePaused] = useState(false)
 
-function isAdminRoute() {
-  if (typeof window === 'undefined') return false
-  const p = window.location.pathname.replace(/\/+$/, '').toLowerCase()
-  const h = window.location.hash.toLowerCase()
-  const q = new URLSearchParams(window.location.search)
-  return p === '/admin' || h === '#admin' || h === '#/admin' || q.has('admin')
-}
-
+  const [paySessionId, setPaySessionId] = useState(() => getPaySessionIdFromUrl())
   const [sidebarOpen, setSidebarOpen] = useState(true)
-  const [activeView, setActiveView] = useState(() => (isAdminRoute() ? 'Admin' : 'Chat'))
+  const [activeView, setActiveView] = useState(() => {
+    if (getPaySessionIdFromUrl()) return 'Pay'
+    return isAdminRoute() ? 'Admin' : 'Chat'
+  })
   const [copiedIndex, setCopiedIndex] = useState(null)
   const [exportMenuIndex, setExportMenuIndex] = useState(null)
   const [messages, setMessages] = useState([])
@@ -1550,16 +1563,21 @@ function isAdminRoute() {
 
   useEffect(() => {
     function onPopState() {
-      setActiveView(isAdminRoute() ? 'Admin' : 'Chat')
+      const pid = getPaySessionIdFromUrl()
+      setPaySessionId(pid)
+      if (pid) setActiveView('Pay')
+      else setActiveView(isAdminRoute() ? 'Admin' : 'Chat')
     }
     window.addEventListener('popstate', onPopState)
     return () => window.removeEventListener('popstate', onPopState)
   }, [])
 
   function openCustomerStore(view = 'Chat') {
-    if (window.location.pathname.replace(/\/+$/, '').toLowerCase() === '/admin' || window.location.hash.toLowerCase().includes('admin') || new URLSearchParams(window.location.search).has('admin')) {
+    const p = window.location.pathname.replace(/\/+$/, '').toLowerCase()
+    if (p === '/admin' || p.startsWith('/pay/') || window.location.hash.toLowerCase().includes('admin') || new URLSearchParams(window.location.search).has('admin') || new URLSearchParams(window.location.search).has('pay')) {
       window.history.pushState({}, '', '/')
     }
+    setPaySessionId('')
     setActiveView(view)
     pushNav(view, null)
   }
@@ -2158,12 +2176,12 @@ function isAdminRoute() {
         <GroceryMarketBackground dark={dark} />
       </div>
 
-      {activeView !== 'Admin' && (
+      {activeView !== 'Admin' && activeView !== 'Pay' && (
         <div className={`sidebar-backdrop ${sidebarOpen ? 'show' : ''}`} onClick={() => setSidebarOpen(false)} />
       )}
 
-      {/* SIDEBAR (Public customer app only — hidden on private /admin Owner Portal) */}
-      {activeView !== 'Admin' && (
+      {/* SIDEBAR (Public customer app only — hidden on private /admin Owner Portal & /pay mobile checkout) */}
+      {activeView !== 'Admin' && activeView !== 'Pay' && (
       <aside className={`sidebar ${sidebarOpen ? '' : 'closed'}`}>
         <div className="brand-row">
           <div className="brand">
@@ -2263,7 +2281,20 @@ function isAdminRoute() {
       {/* MAIN */}
       <main className="main">
         <header className="topbar">
-          {activeView === 'Admin' ? (
+          {activeView === 'Pay' ? (
+            <>
+              <div className="top-left">
+                <div className="brand-icon" style={{ width: 32, height: 32, borderRadius: 10 }}><ShieldCheck size={17} /></div>
+                <div className="top-title">
+                  <span>GrocerMind Secure Pay</span>
+                  <span className="top-badge">MOBILE</span>
+                </div>
+              </div>
+              <div className="top-right">
+                <button className="icon-button" onClick={() => setDark(prev => !prev)} title="Toggle theme">{dark ? <Sun size={16} /> : <Moon size={16} />}</button>
+              </div>
+            </>
+          ) : activeView === 'Admin' ? (
             <>
               <div className="top-left">
                 <div className="brand-icon" style={{ width: 32, height: 32, borderRadius: 10 }}><ShieldCheck size={17} /></div>
@@ -2632,6 +2663,12 @@ function isAdminRoute() {
               onReorder={handleReorder}
               onGoToKiosk={() => handleNavClick('Order Kiosk')}
               onAskGrovia={prompt => { handleNavClick('Chat'); sendMessage(prompt) }}
+            />
+          ) : activeView === 'Pay' ? (
+            <MobilePayView
+              apiBase={API_BASE}
+              paymentId={paySessionId}
+              onGoToStore={() => openCustomerStore('Order Kiosk')}
             />
           ) : activeView === 'Admin' ? (
             <AdminView

@@ -24,6 +24,9 @@ import {
     updateCoupon,
     deleteCoupon,
     createOrder,
+    createPaymentSession,
+    getPaymentSession,
+    confirmPaymentSession,
     listOrders,
     updateOrderStatus,
     listChatsFromDb,
@@ -865,6 +868,7 @@ REAL TOOLS & HONESTY:
   6. search_store_catalog (LIVE GrocerMind kiosk products & real ₹ prices from Neon!)
   7. get_order_history (real past Kiosk orders & totals from Neon!)
 - Call tools whenever the user asks to add/remove/save/track/update/clear/check their list, pantry, budget, preferences, store prices, or past orders — OR whenever you need exact ₹ totals.
+- If the user asks about ANY product, price, promo badge, or combo in our store, ALWAYS check the LIVE GrocerMind Kiosk Catalog above and call search_store_catalog (and calculate_grocery_total for multi-unit math). If an item is not found, politely say you couldn't find it in the store catalog and ask if they meant a similar item — NEVER use the off-topic disclaimer for grocery questions.
 - NEVER claim you saved, updated, removed, or calculated anything unless the tool actually succeeded in this turn.
 - NEVER invent live market prices — label prices clearly as estimates.
 `;
@@ -1120,6 +1124,53 @@ app.post(["/coupons/validate", "/api/coupons/validate"], async (req, res) => {
     } catch (err) {
         console.error("POST /coupons/validate error:", err);
         res.status(500).json({ ok: false, error: err.message || "Coupon check failed." });
+    }
+});
+
+// ============================================
+// ROUTES — QR MOBILE PAYMENT SESSIONS (NEON)
+// ============================================
+
+app.post(["/payments/create", "/api/payments/create"], async (req, res) => {
+    try {
+        const { customerName, customerPhone, orderType, paymentMethod, couponCode, notes, items } = req.body || {};
+        const session = await createPaymentSession({ customerName, customerPhone, orderType, paymentMethod, couponCode, notes, items });
+        res.status(201).json({ ok: true, session });
+    } catch (err) {
+        console.error("POST /payments/create error:", err);
+        res.status(400).json({ ok: false, error: err.message || "Could not start payment session." });
+    }
+});
+
+app.get(["/payments/:id", "/api/payments/:id"], async (req, res) => {
+    try {
+        const result = await getPaymentSession(req.params.id);
+        if (!result) return res.status(404).json({ ok: false, error: "Payment session not found." });
+        res.json({ ok: true, session: result.session, order: result.order });
+    } catch (err) {
+        console.error("GET /payments/:id error:", err);
+        res.status(500).json({ ok: false, error: err.message || "Failed to load payment status." });
+    }
+});
+
+app.post(["/payments/:id/confirm", "/api/payments/:id/confirm"], async (req, res) => {
+    try {
+        const paymentMethod = String(req.body?.paymentMethod || "").trim();
+        const result = await confirmPaymentSession(req.params.id, paymentMethod);
+
+        if (!result.alreadyPaid && result.order) {
+            const order = result.order;
+            memory.budget.spent = Math.round(((memory.budget.spent || 0) + order.total) * 100) / 100;
+            const orderNote = `Paid ${order.orderCode} (${order.invoiceNumber}, ₹${order.total}, ${order.paymentMethod}) on ${new Date().toLocaleDateString()}`;
+            memory.preferences.notes = [...(memory.preferences.notes || []).slice(-14), orderNote];
+            saveMemory();
+            await dbWriteQueue;
+        }
+
+        res.json({ ok: true, session: result.session, order: result.order, alreadyPaid: result.alreadyPaid });
+    } catch (err) {
+        console.error("POST /payments/:id/confirm error:", err);
+        res.status(400).json({ ok: false, error: err.message || "Payment confirmation failed." });
     }
 });
 

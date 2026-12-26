@@ -4,6 +4,7 @@ import {
   Sparkles, RefreshCw, X, ArrowRight, Flame, Package, Tag
 } from 'lucide-react'
 import BillModal from './BillModal'
+import PaymentQrModal from './PaymentQrModal'
 
 function getVisualClass(category) {
   const c = String(category || '').toLowerCase()
@@ -45,6 +46,7 @@ export default function KioskView({
   const [couponError, setCouponError] = useState('')
   const [checkingCoupon, setCheckingCoupon] = useState(false)
   const [placing, setPlacing] = useState(false)
+  const [paymentSession, setPaymentSession] = useState(null)
   const [receipt, setReceipt] = useState(null)
   const [mobileCartOpen, setMobileCartOpen] = useState(false)
 
@@ -153,7 +155,7 @@ export default function KioskView({
     setPlacing(true)
     try {
       const activeCouponCode = appliedCoupon && subtotal >= Number(appliedCoupon.minOrder || 0) ? appliedCoupon.code : ''
-      const res = await fetch(`${apiBase}/api/orders`, {
+      const res = await fetch(`${apiBase}/api/payments/create`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -167,21 +169,27 @@ export default function KioskView({
         })
       })
       const data = await res.json()
-      if (!res.ok) throw new Error(data.error || 'Order failed')
+      if (!res.ok) throw new Error(data.error || 'Could not start payment')
 
-      setReceipt(data.order)
-      onClearCart()
-      setNotes('')
-      removeCoupon()
+      setPaymentSession(data.session)
       setMobileCartOpen(false)
-      onOrderPlaced?.(data.order)
-      onRefreshProducts?.()
-      showToast(`Bill ${data.order.invoiceNumber} generated!`)
+      showToast('Scan the QR code below the bill to pay!')
     } catch (err) {
       showToast(err.message || 'Could not place order')
     } finally {
       setPlacing(false)
     }
+  }
+
+  function handlePaymentSuccess(order) {
+    setPaymentSession(null)
+    setReceipt(order)
+    onClearCart()
+    setNotes('')
+    removeCoupon()
+    onOrderPlaced?.(order)
+    onRefreshProducts?.()
+    showToast(`Payment successful! Bill ${order.invoiceNumber} generated!`)
   }
 
   function handleAskGroviaFromCart() {
@@ -538,7 +546,7 @@ export default function KioskView({
               disabled={cart.length === 0 || placing}
               onClick={handlePlaceOrder}
             >
-              {placing ? 'Generating Bill…' : <>Place Order &amp; Generate Bill · ₹{grandTotal.toFixed(0)} <ArrowRight size={16} /></>}
+              {placing ? 'Creating Bill & QR…' : <>Place Order &amp; Show QR · ₹{grandTotal.toFixed(0)} <ArrowRight size={16} /></>}
             </button>
 
             <button type="button" className="ask-ai-link-btn" onClick={handleAskGroviaFromCart}>
@@ -553,6 +561,17 @@ export default function KioskView({
         <ShoppingBag size={16} />
         <span>Bag ({totalUnits}) · ₹{grandTotal.toFixed(0)}</span>
       </button>
+
+      {/* BILL & SCANNABLE MOBILE QR PAYMENT MODAL */}
+      {paymentSession && (
+        <PaymentQrModal
+          apiBase={apiBase}
+          session={paymentSession}
+          onPaid={handlePaymentSuccess}
+          onCancel={() => setPaymentSession(null)}
+          showToast={showToast}
+        />
+      )}
 
       {/* TAX INVOICE / BILL CONFIRMATION MODAL */}
       {receipt && (

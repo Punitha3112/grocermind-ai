@@ -724,6 +724,30 @@ export async function initDb() {
     `;
 
     await sql`
+        CREATE TABLE IF NOT EXISTS payment_sessions (
+            id TEXT PRIMARY KEY,
+            status TEXT NOT NULL DEFAULT 'PENDING',
+            customer_name TEXT NOT NULL DEFAULT 'Walk-in Guest',
+            customer_phone TEXT DEFAULT '',
+            order_type TEXT NOT NULL DEFAULT 'Pickup',
+            payment_method TEXT NOT NULL DEFAULT 'UPI',
+            coupon_code TEXT DEFAULT '',
+            notes TEXT DEFAULT '',
+            items JSONB NOT NULL DEFAULT '[]'::jsonb,
+            subtotal NUMERIC(10, 2) NOT NULL,
+            discount_amount NUMERIC(10, 2) NOT NULL DEFAULT 0,
+            cgst NUMERIC(10, 2) NOT NULL DEFAULT 0,
+            sgst NUMERIC(10, 2) NOT NULL DEFAULT 0,
+            tax NUMERIC(10, 2) NOT NULL DEFAULT 0,
+            total NUMERIC(10, 2) NOT NULL,
+            order_id INTEGER REFERENCES orders(id) ON DELETE SET NULL,
+            invoice_number TEXT,
+            paid_at TIMESTAMPTZ,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+    `;
+
+    await sql`
         CREATE TABLE IF NOT EXISTS ai_history (
             id TEXT PRIMARY KEY,
             title TEXT NOT NULL,
@@ -1269,6 +1293,161 @@ export async function createOrder({ customerName, customerPhone, orderType, paym
     `;
 
     return order;
+}
+
+function formatPaymentRow(row) {
+    if (!row) return null;
+    return {
+        id: row.id,
+        status: row.status,
+        customerName: row.customer_name,
+        customerPhone: row.customer_phone || "",
+        orderType: row.order_type,
+        paymentMethod: row.payment_method || "UPI",
+        couponCode: row.coupon_code || "",
+        notes: row.notes || "",
+        items: Array.isArray(row.items) ? row.items : [],
+        subtotal: Number(row.subtotal),
+        discountAmount: Number(row.discount_amount || 0),
+        cgst: Number(row.cgst || 0),
+        sgst: Number(row.sgst || 0),
+        tax: Number(row.tax || 0),
+        total: Number(row.total),
+        orderId: row.order_id ? Number(row.order_id) : null,
+        invoiceNumber: row.invoice_number || null,
+        paidAt: row.paid_at || null,
+        createdAt: row.created_at
+    };
+}
+
+export async function getOrderById(id) {
+    const sql = getSql();
+    if (!sql || !id) return null;
+    const rows = await sql`SELECT * FROM orders WHERE id = ${Number(id)} LIMIT 1`;
+    return rows.length ? formatOrderRow(rows[0]) : null;
+}
+
+export async function createPaymentSession({ customerName, customerPhone, orderType, paymentMethod, couponCode, notes, items }) {
+    const sql = getSql();
+    if (!sql) throw new Error("Database not configured.");
+    if (!Array.isArray(items) || items.length === 0) {
+        throw new Error("Order must contain at least one item.");
+    }
+
+    const catalog = await listProducts();
+    const byId = new Map(catalog.map(p => [p.id, p]));
+    const verifiedItems = [];
+    let subtotal = 0;
+
+    for (const reqItem of items) {
+        const pid = Number(reqItem.productId);
+        const qty = Math.floor(Number(reqItem.qty) || 0);
+        if (!pid || qty <= 0) continue;
+        const product = byId.get(pid);
+        if (!product) throw new Error(`Product #${pid} is no longer in the catalog.`);
+        if (!product.isAvailable) throw new Error(`"${product.name}" is currently unavailable.`);
+        if (product.stock < qty) throw new Error(`Only ${product.stock} left in stock for "${product.name}".`);
+        const lineTotal = Math.round(product.price * qty * 100) / 100;
+        subtotal += lineTotal;
+        verifiedItems.push({
+            productId: product.id,
+            name: product.name,
+            category: product.category,
+            emoji: product.emoji,
+            unit: product.unit,
+            price: product.price,
+            qty,
+            lineTotal
+        });
+    }
+
+    if (verifiedItems.length === 0) throw new Error("No valid items in order.");
+    subtotal = Math.round(subtotal * 100) / 100;
+
+    let appliedCoupon = null;
+    let discountAmount = 0;
+    if (couponCode && String(couponCode).trim()) {
+        const res = await calculateCouponDiscount(couponCode, subtotal);
+        if (res.error) throw new Error(res.error);
+        appliedCoupon = res.coupon;
+        discountAmount = res.discountAmount;
+    }
+
+    const taxableAmount = Math.max(0, Math.round((subtotal - discountAmount) * 100) / 100);
+    const cgst = Math.round(taxableAmount * 0.025 * 100) / 100;
+    const sgst = Math.round(taxableAmount * 0.025 * 100) / 100;
+    const tax = Math.round((cgst + sgst) * 100) / 100;
+    const total = Math.round((taxableAmount + tax) * 100) / 100;
+
+    const paymentId = `PAY-${crypto.randomBytes(4).toString("hex").toUpperCase()}`;
+    const safeType = ["Pickup", "Delivery", "In-Store"].includes(orderType) ? orderType : "Pickup";
+    const safePay = ["UPI", "Card", "Cash"].includes(paymentMethod) ? paymentMethod : "UPI";
+    const safeName = String(customerName || "Walk-in Guest").trim().slice(0, 60) || "Walk-in Guest";
+    const safePhone = String(customerPhone || "").trim().slice(0, 20);
+
+    const rows = await sql`
+        INSERT INTO payment_sessions (
+            id, status, customer_name, customer_phone, order_type, payment_method,
+            coupon_code, notes, items, subtotal, discount_amount, cgst, sgst, tax, total
+        )
+        VALUES (
+            ${paymentId}, 'PENDING', ${safeName}, ${safePhone}, ${safeType}, ${safePay},
+            ${appliedCoupon ? appliedCoupon.code : ""}, ${String(notes || "").trim().slice(0, 250)},
+            ${JSON.stringify(verifiedItems)}::jsonb, ${subtotal}, ${discountAmount},
+            ${cgst}, ${sgst}, ${tax}, ${total}
+        )
+        RETURNING *
+    `;
+    return formatPaymentRow(rows[0]);
+}
+
+export async function getPaymentSession(id) {
+    const sql = getSql();
+    if (!sql) return null;
+    const rows = await sql`SELECT * FROM payment_sessions WHERE id = ${String(id).trim()} LIMIT 1`;
+    if (!rows.length) return null;
+    const session = formatPaymentRow(rows[0]);
+    let order = null;
+    if (session.orderId) {
+        order = await getOrderById(session.orderId);
+    }
+    return { session, order };
+}
+
+export async function confirmPaymentSession(id, chosenMethod) {
+    const sql = getSql();
+    if (!sql) throw new Error("Database not configured.");
+    const existing = await getPaymentSession(id);
+    if (!existing) throw new Error("Payment session not found.");
+    if (existing.session.status === "PAID" && existing.order) {
+        return { session: existing.session, order: existing.order, alreadyPaid: true };
+    }
+
+    const s = existing.session;
+    const finalMethod = ["UPI", "Card", "Cash"].includes(chosenMethod) ? chosenMethod : s.paymentMethod;
+
+    const order = await createOrder({
+        customerName: s.customerName,
+        customerPhone: s.customerPhone,
+        orderType: s.orderType,
+        paymentMethod: finalMethod,
+        couponCode: s.couponCode,
+        notes: s.notes,
+        items: s.items.map(i => ({ productId: i.productId, qty: i.qty }))
+    });
+
+    const updatedRows = await sql`
+        UPDATE payment_sessions
+        SET
+            status = 'PAID',
+            payment_method = ${finalMethod},
+            order_id = ${order.id},
+            invoice_number = ${order.invoiceNumber},
+            paid_at = NOW()
+        WHERE id = ${s.id}
+        RETURNING *
+    `;
+    return { session: formatPaymentRow(updatedRows[0]), order, alreadyPaid: false };
 }
 
 export async function listOrders(limit = 50) {
