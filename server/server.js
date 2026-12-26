@@ -1384,6 +1384,26 @@ app.get(["/admin/orders", "/api/admin/orders"], requireAdmin, async (req, res) =
     }
 });
 
+app.get(["/admin/chats", "/api/admin/chats"], requireAdmin, async (req, res) => {
+    try {
+        const chats = await listChatsFromDb(req.query.limit || 150);
+        res.json({ ok: true, chats });
+    } catch (err) {
+        console.error("GET /admin/chats error:", err);
+        res.status(500).json({ ok: false, error: err.message || "Failed to load AI chat history." });
+    }
+});
+
+app.delete(["/admin/chats/:id", "/api/admin/chats/:id"], requireAdmin, async (req, res) => {
+    try {
+        const deleted = await deleteChatFromDb(req.params.id);
+        res.json({ ok: true, deleted });
+    } catch (err) {
+        console.error("DELETE /admin/chats/:id error:", err);
+        res.status(500).json({ ok: false, error: err.message || "Failed to delete chat." });
+    }
+});
+
 app.patch(["/admin/orders/:id/status", "/api/admin/orders/:id/status"], requireAdmin, async (req, res) => {
     try {
         const order = await updateOrderStatus(req.params.id, String(req.body?.status || ""));

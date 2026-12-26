@@ -14,7 +14,6 @@ import {
   Store, ShoppingBag, ReceiptText
 } from 'lucide-react'
 import KioskView from './components/KioskView'
-import OrderHistoryView from './components/OrderHistoryView'
 import AdminView from './components/AdminView'
 import MobilePayView from './components/MobilePayView'
 import './styles/storefront.css'
@@ -832,8 +831,7 @@ function App() {
 
   const menuItems = [
     { name: 'Chat', icon: MessageSquare, tag: 'AI' },
-    { name: 'Order Kiosk', icon: Store, tag: 'LIVE' },
-    { name: 'History', icon: ReceiptText, tag: 'DB' }
+    { name: 'Order Kiosk', icon: Store, tag: 'LIVE' }
   ]
   const cartCount = useMemo(() => cart.reduce((s, item) => s + (item.qty || 0), 0), [cart])
   const suggestions = [
@@ -2649,20 +2647,7 @@ function App() {
               onClearCart={clearCart}
               onOrderPlaced={() => refreshOrders()}
               onAskGrovia={prompt => { handleNavClick('Chat'); sendMessage(prompt) }}
-              onViewHistory={() => handleNavClick('History')}
               showToast={showToast}
-            />
-          ) : activeView === 'History' ? (
-            <OrderHistoryView
-              orders={orders}
-              loadingOrders={loadingOrders}
-              onRefreshOrders={refreshOrders}
-              chats={chats}
-              onOpenChat={openChat}
-              onDeleteChat={deleteChat}
-              onReorder={handleReorder}
-              onGoToKiosk={() => handleNavClick('Order Kiosk')}
-              onAskGrovia={prompt => { handleNavClick('Chat'); sendMessage(prompt) }}
             />
           ) : activeView === 'Pay' ? (
             <MobilePayView

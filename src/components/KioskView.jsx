@@ -28,7 +28,6 @@ export default function KioskView({
   onClearCart,
   onOrderPlaced,
   onAskGrovia,
-  onViewHistory,
   showToast
 }) {
   const [search, setSearch] = useState('')
@@ -214,7 +213,7 @@ export default function KioskView({
                 <h2>Tap. Fill Your Basket. Order Fresh.</h2>
                 <p>
                   KFC-style quick grocery ordering powered by live prices from Neon Postgres.
-                  Every order saves directly to history and syncs with Grovia AI.
+                  Scan the QR code below your bill to pay on mobile and generate your GST invoice.
                 </p>
                 <div className="kiosk-hero-actions">
                   {comboDeal && (
@@ -579,7 +578,6 @@ export default function KioskView({
           order={receipt}
           isFreshOrder
           onClose={() => setReceipt(null)}
-          onViewHistory={() => { setReceipt(null); onViewHistory?.() }}
           onNewOrder={() => setReceipt(null)}
         />
       )}

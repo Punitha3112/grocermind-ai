@@ -3,7 +3,7 @@ import {
   ShieldCheck, Lock, Eye, EyeOff, Plus, Pencil, Trash2,
   Package, ReceiptText, Wallet, AlertTriangle, LogOut,
   Search, X, RefreshCw, KeyRound, MessageSquare, Check,
-  Tag, Download, Printer
+  Tag, Download, Printer, ChevronDown, ChevronUp
 } from 'lucide-react'
 import BillModal from './BillModal'
 
@@ -48,6 +48,16 @@ function formatDateTime(value) {
   }
 }
 
+function cleanChatPreview(text) {
+  return String(text || '')
+    .replace(/\n?\s*\[QUICK_REPLIES\]:.*$/gim, '')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/^#+\s*/gm, '')
+    .replace(/\s+/g, ' ')
+    .trim() || 'No messages yet.'
+}
+
 export default function AdminView({
   apiBase,
   products,
@@ -79,7 +89,10 @@ export default function AdminView({
   const [tab, setTab] = useState('products')
   const [stats, setStats] = useState(null)
   const [orders, setOrders] = useState([])
+  const [chats, setChats] = useState([])
   const [coupons, setCoupons] = useState([])
+  const [historySearch, setHistorySearch] = useState('')
+  const [expandedChatId, setExpandedChatId] = useState(null)
   const [loadingDash, setLoadingDash] = useState(false)
   const [search, setSearch] = useState('')
   const [catFilter, setCatFilter] = useState('All')
@@ -124,6 +137,7 @@ export default function AdminView({
     setPassword('')
     setStats(null)
     setOrders([])
+    setChats([])
     if (!silent) showToast('Signed out of Admin')
   }, [showToast])
 
@@ -132,25 +146,46 @@ export default function AdminView({
     setLoadingDash(true)
     try {
       const headers = { Authorization: `Bearer ${activeToken}` }
-      const [sRes, oRes, cRes] = await Promise.all([
+      const [sRes, oRes, cRes, hRes] = await Promise.all([
         fetch(`${apiBase}/api/admin/stats`, { headers }),
         fetch(`${apiBase}/api/admin/orders`, { headers }),
-        fetch(`${apiBase}/api/admin/coupons`, { headers })
+        fetch(`${apiBase}/api/admin/coupons`, { headers }),
+        fetch(`${apiBase}/api/admin/chats`, { headers })
       ])
-      if (sRes.status === 401 || oRes.status === 401 || cRes.status === 401) {
+      if (sRes.status === 401 || oRes.status === 401 || cRes.status === 401 || hRes.status === 401) {
         logout(true)
         return
       }
-      const [sData, oData, cData] = await Promise.all([sRes.json(), oRes.json(), cRes.json()])
+      const [sData, oData, cData, hData] = await Promise.all([
+        sRes.json(), oRes.json(), cRes.json(), hRes.json()
+      ])
       if (sData.ok) setStats(sData.stats)
       if (oData.ok) setOrders(oData.orders || [])
       if (cData.ok) setCoupons(cData.coupons || [])
+      if (hData.ok) setChats(hData.chats || [])
     } catch {
       showToast('Failed to load admin metrics')
     } finally {
       setLoadingDash(false)
     }
   }, [apiBase, logout, showToast])
+
+  async function handleDeleteChat(chat) {
+    try {
+      const res = await fetch(`${apiBase}/api/admin/chats/${encodeURIComponent(chat.id)}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` }
+      })
+      if (res.status === 401) { logout(); return }
+      if (!res.ok) throw new Error('Delete failed')
+      setChats(prev => prev.filter(c => c.id !== chat.id))
+      if (expandedChatId === chat.id) setExpandedChatId(null)
+      showToast('Deleted AI conversation')
+      loadDashboard(token)
+    } catch (err) {
+      showToast(err.message)
+    }
+  }
 
   function exportCatalogCsv() {
     const rows = [
@@ -617,6 +652,9 @@ export default function AdminView({
               <button type="button" className={`sf-tab ${tab === 'orders' ? 'active' : ''}`} onClick={() => setTab('orders')}>
                 <ReceiptText size={14} /> Orders &amp; Bills ({orders.length})
               </button>
+              <button type="button" className={`sf-tab ${tab === 'history' ? 'active' : ''}`} onClick={() => setTab('history')}>
+                <MessageSquare size={14} /> AI History ({chats.length})
+              </button>
               <button type="button" className={`sf-tab ${tab === 'coupons' ? 'active' : ''}`} onClick={() => setTab('coupons')}>
                 <Tag size={14} /> Coupons ({coupons.length})
               </button>
@@ -925,6 +963,109 @@ export default function AdminView({
             </div>
           )
         )}
+
+        {/* TAB 2B: AI CHAT HISTORY (OWNER ONLY) */}
+        {tab === 'history' && (() => {
+          const q = historySearch.trim().toLowerCase()
+          const filteredChats = q
+            ? chats.filter(c => {
+                const msgStr = (c.messages || []).map(m => m.text || '').join(' ')
+                return `${c.title} ${msgStr}`.toLowerCase().includes(q)
+              })
+            : chats
+
+          return (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div className="kiosk-toolbar" style={{ marginBottom: 4 }}>
+                <div className="sf-search">
+                  <Search size={16} />
+                  <input
+                    value={historySearch}
+                    onChange={e => setHistorySearch(e.target.value)}
+                    placeholder="Search user AI conversations…"
+                  />
+                </div>
+                <button type="button" className="sf-btn-secondary" onClick={() => loadDashboard(token)}>
+                  <RefreshCw size={14} className={loadingDash ? 'send-spinner' : ''} /> Sync Neon
+                </button>
+              </div>
+
+              {filteredChats.length === 0 ? (
+                <div className="empty-state">
+                  <MessageSquare size={32} style={{ color: 'var(--green)' }} />
+                  <h3>No AI conversations found</h3>
+                  <p>Customer chats with Grovia automatically save here inside Neon Postgres.</p>
+                </div>
+              ) : (
+                <div className="history-list">
+                  {filteredChats.map(chat => {
+                    const msgs = Array.isArray(chat.messages) ? chat.messages : []
+                    const isOpen = expandedChatId === chat.id
+                    const preview = cleanChatPreview(msgs.slice(-1)[0]?.text)
+                    return (
+                      <div key={chat.id} className="order-card">
+                        <div className="order-card-top">
+                          <div style={{ minWidth: 0, flex: 1 }}>
+                            <div className="order-code" style={{ color: 'var(--text)' }}>{chat.title}</div>
+                            <div className="order-meta">
+                              {msgs.length} messages · Updated {formatDateTime(chat.updatedAt)}
+                              {chat.pinned ? ' · Pinned' : ''}{chat.archived ? ' · Archived' : ''}
+                            </div>
+                          </div>
+                          <div className="row-btn-group">
+                            <button
+                              type="button"
+                              className="sf-btn-secondary"
+                              onClick={() => setExpandedChatId(isOpen ? null : chat.id)}
+                            >
+                              {isOpen ? <><ChevronUp size={14} /> Hide</> : <><ChevronDown size={14} /> View Chat</>}
+                            </button>
+                            <button
+                              type="button"
+                              className="mini-act danger"
+                              onClick={() => handleDeleteChat(chat)}
+                              title="Delete conversation from Neon"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
+                        </div>
+
+                        {!isOpen ? (
+                          <p style={{ fontSize: 12.5, color: 'var(--muted)', margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {preview}
+                          </p>
+                        ) : (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 6, paddingTop: 10, borderTop: '1px dashed var(--line)', maxHeight: 340, overflowY: 'auto' }}>
+                            {msgs.map((m, idx) => (
+                              <div
+                                key={idx}
+                                style={{
+                                  padding: '8px 12px',
+                                  borderRadius: 12,
+                                  border: '1px solid var(--line)',
+                                  background: m.sender === 'You' ? 'rgba(0, 212, 255, 0.10)' : 'rgba(0, 255, 136, 0.06)',
+                                  fontSize: 12.5,
+                                  lineHeight: 1.5,
+                                  whiteSpace: 'pre-wrap'
+                                }}
+                              >
+                                <div style={{ fontSize: 10.5, fontWeight: 700, color: m.sender === 'You' ? 'var(--blue)' : 'var(--green)', marginBottom: 3 }}>
+                                  {m.sender === 'You' ? 'Customer' : 'Grovia AI'}{m.time ? ` · ${m.time}` : ''}
+                                </div>
+                                {cleanChatPreview(m.text)}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+          )
+        })()}
 
         {/* TAB 3: COUPONS CRUD */}
         {tab === 'coupons' && (
