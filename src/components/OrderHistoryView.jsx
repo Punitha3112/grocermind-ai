@@ -178,7 +178,7 @@ export default function OrderHistoryView({
                         {Number(order.discountAmount || 0) > 0 && (
                           <span style={{ color: 'var(--green)', fontWeight: 700 }}> − ₹{Number(order.discountAmount).toFixed(2)} ({order.couponCode})</span>
                         )}
-                        {' '}+ GST ₹{Number(order.tax).toFixed(2)} ·{' '}
+                        {' '}·{' '}
                         <strong style={{ color: 'var(--text)', fontSize: 15 }}>₹{Number(order.total).toFixed(2)}</strong>
                       </div>
                       <div className="row-btn-group">

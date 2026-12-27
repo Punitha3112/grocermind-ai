@@ -145,10 +145,7 @@ export default function KioskView({
     return Math.round(Math.min(d, subtotal) * 100) / 100
   }, [appliedCoupon, subtotal])
 
-  const taxableAmount = useMemo(() => Math.max(0, Math.round((subtotal - discountAmount) * 100) / 100), [subtotal, discountAmount])
-  const cgst = useMemo(() => Math.round(taxableAmount * 0.025 * 100) / 100, [taxableAmount])
-  const sgst = useMemo(() => Math.round(taxableAmount * 0.025 * 100) / 100, [taxableAmount])
-  const grandTotal = useMemo(() => Math.round((taxableAmount + cgst + sgst) * 100) / 100, [taxableAmount, cgst, sgst])
+  const grandTotal = useMemo(() => Math.max(0, Math.round((subtotal - discountAmount) * 100) / 100), [subtotal, discountAmount])
   const totalUnits = useMemo(() => cart.reduce((s, item) => s + item.qty, 0), [cart])
 
   const comboDeal = useMemo(
@@ -267,7 +264,7 @@ export default function KioskView({
                 <h2>Tap. Fill Your Basket. Order Fresh.</h2>
                 <p>
                   KFC-style quick grocery ordering powered by live prices from Neon Postgres.
-                  Scan the QR code below your bill to pay on mobile and generate your GST invoice.
+                  Scan the QR code below your bill to pay on mobile and generate your invoice.
                 </p>
                 <div className="kiosk-hero-actions">
                   {comboDeal && (
@@ -667,7 +664,6 @@ export default function KioskView({
                   <span>− ₹{discountAmount.toFixed(2)}</span>
                 </div>
               )}
-              <div className="bill-row"><span>CGST (2.5%) + SGST (2.5%)</span><span>₹{(cgst + sgst).toFixed(2)}</span></div>
               <div className="bill-row total"><span>Total</span><span>₹{grandTotal.toFixed(2)}</span></div>
             </div>
 
@@ -704,7 +700,7 @@ export default function KioskView({
         />
       )}
 
-      {/* TAX INVOICE / BILL CONFIRMATION MODAL */}
+      {/* BILL / INVOICE CONFIRMATION MODAL */}
       {receipt && (
         <BillModal
           order={receipt}

@@ -552,13 +552,11 @@ export default function AdminView({
   const revenueBreakdown = useMemo(() => {
     const valid = orders.filter(o => o.status !== 'Cancelled')
     const byPay = { UPI: 0, Card: 0, Cash: 0 }
-    let gst = 0
     let discounts = 0
     const itemTotals = new Map()
     for (const o of valid) {
       const pm = byPay[o.paymentMethod] !== undefined ? o.paymentMethod : 'UPI'
       byPay[pm] += Number(o.total || 0)
-      gst += Number(o.tax || 0)
       discounts += Number(o.discountAmount || 0)
       for (const it of o.items || []) {
         const prev = itemTotals.get(it.name) || { name: it.name, emoji: it.emoji || '🛒', qty: 0, revenue: 0 }
@@ -568,7 +566,7 @@ export default function AdminView({
       }
     }
     const topItems = Array.from(itemTotals.values()).sort((a, b) => b.revenue - a.revenue).slice(0, 5)
-    return { count: valid.length, byPay, gst, discounts, topItems }
+    return { count: valid.length, byPay, discounts, topItems }
   }, [orders])
 
   function handleKpiClick(kind) {
@@ -1010,7 +1008,6 @@ export default function AdminView({
                   <div className="rev-mini-box"><span>UPI Payments</span><strong>₹{revenueBreakdown.byPay.UPI.toFixed(2)}</strong></div>
                   <div className="rev-mini-box"><span>Card Payments</span><strong>₹{revenueBreakdown.byPay.Card.toFixed(2)}</strong></div>
                   <div className="rev-mini-box"><span>Cash Payments</span><strong>₹{revenueBreakdown.byPay.Cash.toFixed(2)}</strong></div>
-                  <div className="rev-mini-box"><span>GST Collected (5%)</span><strong>₹{revenueBreakdown.gst.toFixed(2)}</strong></div>
                   <div className="rev-mini-box"><span>Coupon Discounts</span><strong style={{ color: 'var(--gold)' }}>₹{revenueBreakdown.discounts.toFixed(2)}</strong></div>
                 </div>
                 {revenueBreakdown.topItems.length > 0 && (
@@ -1559,7 +1556,7 @@ export default function AdminView({
         </div>
       )}
 
-      {/* TAX INVOICE / BILL MODAL */}
+      {/* BILL / INVOICE MODAL */}
       {billOrder && (
         <BillModal
           order={billOrder}

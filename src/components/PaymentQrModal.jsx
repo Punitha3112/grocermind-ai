@@ -71,8 +71,6 @@ export default function PaymentQrModal({
   if (!session) return null
 
   const discount = Number(session.discountAmount || 0)
-  const cgst = Number(session.cgst || 0)
-  const sgst = Number(session.sgst || 0)
 
   function handleCopyLink() {
     if (!payUrl) return
@@ -106,7 +104,7 @@ export default function PaymentQrModal({
           <h2>{status === 'PAID' ? 'Payment Successful!' : 'Review Bill & Scan to Pay'}</h2>
           <p className="bill-sub">
             {status === 'PAID'
-              ? 'Generating your GST Tax Invoice…'
+              ? 'Generating your bill…'
               : 'Scan the QR code below with your phone to complete payment.'}
           </p>
         </div>
@@ -135,7 +133,6 @@ export default function PaymentQrModal({
                 <span>− ₹{discount.toFixed(2)}</span>
               </div>
             )}
-            <div className="bill-row"><span>CGST (2.5%) + SGST (2.5%)</span><span>₹{(cgst + sgst).toFixed(2)}</span></div>
             <div className="bill-row total"><span>Payable Amount</span><span>₹{Number(session.total).toFixed(2)}</span></div>
           </div>
         </div>
@@ -145,7 +142,7 @@ export default function PaymentQrModal({
           <div className="pay-success-panel">
             <div className="pay-success-icon"><CheckCircle2 size={44} /></div>
             <h3>₹{Number(session.total).toFixed(2)} Paid!</h3>
-            <p>Opening your Tax Invoice bill now…</p>
+            <p>Opening your bill now…</p>
           </div>
         ) : (
           <div className="pay-qr-section">

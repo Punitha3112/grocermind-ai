@@ -1218,11 +1218,10 @@ export async function createOrder({ customerName, customerPhone, orderType, paym
         discountAmount = res.discountAmount;
     }
 
-    const taxableAmount = Math.max(0, Math.round((subtotal - discountAmount) * 100) / 100);
-    const cgst = Math.round(taxableAmount * 0.025 * 100) / 100; // 2.5% CGST
-    const sgst = Math.round(taxableAmount * 0.025 * 100) / 100; // 2.5% SGST
-    const tax = Math.round((cgst + sgst) * 100) / 100; // 5% total GST
-    const total = Math.round((taxableAmount + tax) * 100) / 100;
+    const cgst = 0;
+    const sgst = 0;
+    const tax = 0;
+    const total = Math.max(0, Math.round((subtotal - discountAmount) * 100) / 100);
 
     const year = new Date().getFullYear();
     const codeSuffix = String(Math.floor(1000 + Math.random() * 9000));
@@ -1373,11 +1372,10 @@ export async function createPaymentSession({ customerName, customerPhone, orderT
         discountAmount = res.discountAmount;
     }
 
-    const taxableAmount = Math.max(0, Math.round((subtotal - discountAmount) * 100) / 100);
-    const cgst = Math.round(taxableAmount * 0.025 * 100) / 100;
-    const sgst = Math.round(taxableAmount * 0.025 * 100) / 100;
-    const tax = Math.round((cgst + sgst) * 100) / 100;
-    const total = Math.round((taxableAmount + tax) * 100) / 100;
+    const cgst = 0;
+    const sgst = 0;
+    const tax = 0;
+    const total = Math.max(0, Math.round((subtotal - discountAmount) * 100) / 100);
 
     const paymentId = `PAY-${crypto.randomBytes(4).toString("hex").toUpperCase()}`;
     const safeType = ["Pickup", "Delivery", "In-Store"].includes(orderType) ? orderType : "Pickup";

@@ -114,7 +114,7 @@ export default function MobilePayView({ apiBase, paymentId, onGoToStore }) {
               style={{ marginTop: 14 }}
               onClick={() => setShowBill(true)}
             >
-              <ReceiptText size={16} /> View / Print Tax Invoice
+              <ReceiptText size={16} /> View / Print Bill
             </button>
             <button
               type="button"
@@ -150,7 +150,6 @@ export default function MobilePayView({ apiBase, paymentId, onGoToStore }) {
                     <span>− ₹{Number(session.discountAmount).toFixed(2)}</span>
                   </div>
                 )}
-                <div className="bill-row"><span>CGST (2.5%) + SGST (2.5%)</span><span>₹{(Number(session.cgst || 0) + Number(session.sgst || 0)).toFixed(2)}</span></div>
               </div>
             </div>
 

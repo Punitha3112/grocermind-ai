@@ -35,8 +35,6 @@ function downloadBlob(blob, filename) {
 
 function buildPrintableInvoiceHtml(order) {
   const invNo = escapeHtml(order.invoiceNumber || `INV-${order.orderCode}`)
-  const cgst = order.cgst ?? Math.round((Number(order.tax || 0) / 2) * 100) / 100
-  const sgst = order.sgst ?? Math.round((Number(order.tax || 0) / 2) * 100) / 100
   const discount = Number(order.discountAmount || 0)
   const rowsHtml = (order.items || [])
     .map(
@@ -55,7 +53,7 @@ function buildPrintableInvoiceHtml(order) {
 <html>
 <head>
 <meta charset="utf-8" />
-<title>Tax Invoice — ${invNo}</title>
+<title>Invoice — ${invNo}</title>
 <style>
   * { box-sizing: border-box; }
   body { font-family: 'Segoe UI', Arial, sans-serif; color: #0e261a; background: #f4faf6; margin: 0; padding: 28px; }
@@ -85,10 +83,10 @@ function buildPrintableInvoiceHtml(order) {
     <div class="top">
       <div>
         <h1 class="brand">GrocerMind Fresh Mart</h1>
-        <p class="sub">Smart AI Grocery Kiosk · Powered by Grovia<br/>GSTIN: 33AABCG1234F1Z5 · Chennai, Tamil Nadu</p>
+        <p class="sub">Smart AI Grocery Kiosk · Powered by Grovia<br/>Chennai, Tamil Nadu</p>
       </div>
       <div class="inv-tag">
-        <h2>TAX INVOICE</h2>
+        <h2>INVOICE</h2>
         <div class="code">${invNo}</div>
         <div class="sub">Order: ${escapeHtml(order.orderCode)}</div>
       </div>
@@ -122,8 +120,6 @@ function buildPrintableInvoiceHtml(order) {
     <div class="totals">
       <div class="t-row"><span>Subtotal</span><span>₹${Number(order.subtotal).toFixed(2)}</span></div>
       ${discount > 0 ? `<div class="t-row disc"><span>Discount (${escapeHtml(order.couponCode || 'PROMO')})</span><span>− ₹${discount.toFixed(2)}</span></div>` : ''}
-      <div class="t-row"><span>CGST (2.5%)</span><span>₹${Number(cgst).toFixed(2)}</span></div>
-      <div class="t-row"><span>SGST (2.5%)</span><span>₹${Number(sgst).toFixed(2)}</span></div>
       <div class="t-row grand"><span>Grand Total</span><span>₹${Number(order.total).toFixed(2)}</span></div>
     </div>
 
@@ -131,7 +127,7 @@ function buildPrintableInvoiceHtml(order) {
 
     <div class="foot">
       Thank you for shopping with <strong>GrocerMind AI</strong>! 🛒<br/>
-      This is a computer-generated tax invoice stored securely in Neon Postgres.
+      This is a computer-generated invoice stored securely in Neon Postgres.
     </div>
   </div>
 </body>
@@ -142,8 +138,6 @@ export default function BillModal({ order, isFreshOrder = false, onClose, onView
   if (!order) return null
 
   const invoiceNo = order.invoiceNumber || `INV-${order.orderCode}`
-  const cgst = order.cgst ?? Math.round((Number(order.tax || 0) / 2) * 100) / 100
-  const sgst = order.sgst ?? Math.round((Number(order.tax || 0) / 2) * 100) / 100
   const discount = Number(order.discountAmount || 0)
 
   function handlePrintBill() {
@@ -174,8 +168,6 @@ export default function BillModal({ order, isFreshOrder = false, onClose, onView
       [],
       ['Subtotal', '', '', '', Number(order.subtotal).toFixed(2)],
       ...(discount > 0 ? [[`Coupon (${order.couponCode})`, '', '', '', `-${discount.toFixed(2)}`]] : []),
-      ['CGST (2.5%)', '', '', '', Number(cgst).toFixed(2)],
-      ['SGST (2.5%)', '', '', '', Number(sgst).toFixed(2)],
       ['Grand Total', '', '', '', Number(order.total).toFixed(2)]
     ]
     const csv = '\uFEFF' + rows.map(r => r.map(c => `"${String(c ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n')
@@ -198,8 +190,8 @@ export default function BillModal({ order, isFreshOrder = false, onClose, onView
           <div className="receipt-check" style={{ margin: '0 auto 10px', width: 52, height: 52 }}>
             {isFreshOrder ? <CheckCircle2 size={28} /> : <ReceiptText size={26} />}
           </div>
-          <h2>{isFreshOrder ? 'Order Confirmed — Tax Invoice' : 'Tax Invoice / Bill'}</h2>
-          <p className="bill-sub">GrocerMind Fresh Mart · GSTIN: 33AABCG1234F1Z5</p>
+          <h2>{isFreshOrder ? 'Order Confirmed — Invoice' : 'Order Bill / Invoice'}</h2>
+          <p className="bill-sub">GrocerMind Fresh Mart · Smart AI Grocery Kiosk</p>
           <div className="bill-badges">
             <span className="receipt-code" style={{ margin: 0 }}>{invoiceNo}</span>
             <span className="status-chip ready">{order.orderCode}</span>
@@ -254,8 +246,6 @@ export default function BillModal({ order, isFreshOrder = false, onClose, onView
               <span>− ₹{discount.toFixed(2)}</span>
             </div>
           )}
-          <div className="bill-row"><span>CGST (2.5%)</span><span>₹{Number(cgst).toFixed(2)}</span></div>
-          <div className="bill-row"><span>SGST (2.5%)</span><span>₹{Number(sgst).toFixed(2)}</span></div>
           <div className="bill-row total"><span>Grand Total</span><span>₹{Number(order.total).toFixed(2)}</span></div>
         </div>
 
