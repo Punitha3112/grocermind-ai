@@ -333,6 +333,7 @@ async function buildMemoryContext() {
     const summary = getMemorySummary();
     let storeSnapshot = "Store catalog unavailable right now.";
     let recentOrdersSnapshot = "None yet.";
+    let activeCouponsSnapshot = "None active.";
     try {
         const catalog = await listProducts();
         const categories = [...new Set(catalog.map(p => p.category))];
@@ -351,6 +352,12 @@ async function buildMemoryContext() {
                 .map(o => `${o.orderCode} (${o.customerName}, ${o.orderType}, ₹${o.total}, ${o.status})`)
                 .join("; ");
         }
+        const coupons = await listCoupons({ activeOnly: true });
+        if (coupons.length > 0) {
+            activeCouponsSnapshot = coupons
+                .map(c => `${c.code}: ${c.discountType === "percent" ? `${c.discountValue}% OFF` : `₹${c.discountValue} OFF`} (min ₹${c.minOrder}${c.maxDiscount ? `, max ₹${c.maxDiscount}` : ""})${c.description ? ` — ${c.description}` : ""}`)
+                .join(" | ");
+        }
     } catch (err) {
         console.warn("[ai] Could not fetch store snapshot:", err.message);
     }
@@ -360,6 +367,7 @@ LIVE SAVED MEMORY (from Neon + grovia-memory.json — persists across chats & re
 - Budget: ${JSON.stringify(memory.budget)} (Shopping list estimated sum: ₹${summary.estimatedListTotal})
 - Shopping List (${memory.shoppingList.length} items): ${JSON.stringify(memory.shoppingList)}
 - Pantry Inventory (${memory.pantry.length} items): ${JSON.stringify(memory.pantry)}
+- Active Promo & Festival Coupons (shown live on Kiosk banner): ${activeCouponsSnapshot}
 - Live GrocerMind Kiosk Catalog:\n${storeSnapshot}
 - Recent Kiosk Orders: ${recentOrdersSnapshot}
 `;

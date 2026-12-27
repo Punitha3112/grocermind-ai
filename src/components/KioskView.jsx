@@ -1,10 +1,24 @@
-import { useState, useMemo, useEffect } from 'react'
+import { useState, useMemo, useEffect, useCallback } from 'react'
 import {
   Search, Plus, Minus, ShoppingBag, Trash2,
-  Sparkles, RefreshCw, X, ArrowRight, Flame, Package, Tag
+  Sparkles, RefreshCw, X, ArrowRight, Flame, Package, Tag,
+  ChevronLeft, ChevronRight, Check
 } from 'lucide-react'
 import BillModal from './BillModal'
 import PaymentQrModal from './PaymentQrModal'
+
+const FESTIVAL_REGEX = /fest|diwali|deepavali|pongal|christmas|xmas|new\s*year|holi|eid|onam|navratri|ugadi|vishu|sankranti|holiday|special|season|mega|celebrat|bonanza/i
+
+function isFestivalCoupon(coupon) {
+  return FESTIVAL_REGEX.test(`${coupon?.code || ''} ${coupon?.description || ''}`)
+}
+
+function formatCouponDiscount(coupon) {
+  if (!coupon) return ''
+  return coupon.discountType === 'percent'
+    ? `${Number(coupon.discountValue)}% OFF`
+    : `₹${Number(coupon.discountValue)} OFF`
+}
 
 function getVisualClass(category) {
   const c = String(category || '').toLowerCase()
@@ -40,6 +54,8 @@ export default function KioskView({
   const [customerPhone, setCustomerPhone] = useState('')
   const [notes, setNotes] = useState('')
   const [availableCoupons, setAvailableCoupons] = useState([])
+  const [activeOfferIdx, setActiveOfferIdx] = useState(0)
+  const [offerPaused, setOfferPaused] = useState(false)
   const [couponInput, setCouponInput] = useState('')
   const [appliedCoupon, setAppliedCoupon] = useState(null)
   const [couponError, setCouponError] = useState('')
@@ -49,12 +65,33 @@ export default function KioskView({
   const [receipt, setReceipt] = useState(null)
   const [mobileCartOpen, setMobileCartOpen] = useState(false)
 
-  useEffect(() => {
+  const loadCoupons = useCallback(() => {
     fetch(`${apiBase}/api/coupons`)
       .then(r => r.json())
-      .then(d => { if (d?.ok && Array.isArray(d.coupons)) setAvailableCoupons(d.coupons) })
+      .then(d => {
+        if (d?.ok && Array.isArray(d.coupons)) {
+          setAvailableCoupons(d.coupons)
+          setActiveOfferIdx(0)
+        }
+      })
       .catch(() => {})
   }, [apiBase])
+
+  useEffect(() => {
+    loadCoupons()
+  }, [loadCoupons])
+
+  useEffect(() => {
+    if (availableCoupons.length <= 1 || offerPaused) return
+    const timer = setInterval(() => {
+      setActiveOfferIdx(prev => (prev + 1) % availableCoupons.length)
+    }, 4500)
+    return () => clearInterval(timer)
+  }, [availableCoupons.length, offerPaused])
+
+  const activeOffer = availableCoupons.length > 0
+    ? availableCoupons[activeOfferIdx % availableCoupons.length]
+    : null
 
   const categories = useMemo(() => {
     const counts = new Map()
@@ -191,6 +228,23 @@ export default function KioskView({
     showToast(`Payment successful! Bill ${order.invoiceNumber} generated!`)
   }
 
+  function handleHeroCouponClick(coupon) {
+    if (!coupon) return
+    setCouponInput(coupon.code)
+    setCouponError('')
+    if (cart.length > 0 && subtotal >= Number(coupon.minOrder || 0)) {
+      applyCouponCode(coupon.code)
+      return
+    }
+    navigator.clipboard?.writeText(coupon.code).catch(() => {})
+    if (cart.length === 0) {
+      showToast(`Code ${coupon.code} copied! Add ₹${coupon.minOrder || 0}+ to apply.`)
+    } else {
+      const need = Math.max(1, Math.ceil(Number(coupon.minOrder || 0) - subtotal))
+      showToast(`Code ${coupon.code} copied! Add ₹${need} more to unlock.`)
+    }
+  }
+
   function handleAskGroviaFromCart() {
     if (cart.length === 0) {
       onAskGrovia('Suggest a smart ₹500 grocery combo from our live store catalog.')
@@ -208,7 +262,7 @@ export default function KioskView({
           <div className="kiosk-scroll">
             {/* HERO BANNER */}
             <div className="kiosk-hero">
-              <div>
+              <div className="kiosk-hero-copy">
                 <div className="kiosk-hero-badge"><Flame size={11} /> SELF-ORDER KIOSK · LIVE NEON DB</div>
                 <h2>Tap. Fill Your Basket. Order Fresh.</h2>
                 <p>
@@ -228,12 +282,90 @@ export default function KioskView({
                   <button
                     type="button"
                     className="sf-btn-secondary"
-                    onClick={() => onAskGrovia('What are the best deals and combos in the GrocerMind store right now?')}
+                    onClick={() => onAskGrovia('What are the best deals, festival offers, and coupons in the GrocerMind store right now?')}
                   >
                     <Sparkles size={14} /> Ask Grovia for Deals
                   </button>
                 </div>
               </div>
+
+              {/* LIVE FESTIVAL & DAILY OFFERS SPOTLIGHT (fills circled hero area) */}
+              <div
+                className={`kiosk-offers-card ${activeOffer && isFestivalCoupon(activeOffer) ? 'is-festival' : ''}`}
+                onMouseEnter={() => setOfferPaused(true)}
+                onMouseLeave={() => setOfferPaused(false)}
+              >
+                {activeOffer ? (
+                  <>
+                    <div className="kiosk-offer-top">
+                      <span className={`kiosk-offer-tag ${isFestivalCoupon(activeOffer) ? 'fest' : ''}`}>
+                        {isFestivalCoupon(activeOffer) ? '🎉 FESTIVAL OFFER' : '🏷️ LIVE OFFER'}
+                      </span>
+                      {availableCoupons.length > 1 && (
+                        <div className="kiosk-offer-nav">
+                          <button
+                            type="button"
+                            aria-label="Previous offer"
+                            onClick={() => setActiveOfferIdx(prev => (prev - 1 + availableCoupons.length) % availableCoupons.length)}
+                          >
+                            <ChevronLeft size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label="Next offer"
+                            onClick={() => setActiveOfferIdx(prev => (prev + 1) % availableCoupons.length)}
+                          >
+                            <ChevronRight size={13} />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="kiosk-offer-value">{formatCouponDiscount(activeOffer)}</div>
+                    <div className="kiosk-offer-desc">
+                      {activeOffer.description || `Min order ₹${activeOffer.minOrder}${activeOffer.maxDiscount ? ` · Max off ₹${activeOffer.maxDiscount}` : ''}`}
+                    </div>
+
+                    <div className="kiosk-offer-bottom">
+                      <span className="kiosk-offer-code">
+                        <Tag size={11} /> {activeOffer.code}
+                      </span>
+                      <button
+                        type="button"
+                        className={`kiosk-offer-apply ${appliedCoupon?.code === activeOffer.code ? 'is-applied' : ''}`}
+                        onClick={() => handleHeroCouponClick(activeOffer)}
+                      >
+                        {appliedCoupon?.code === activeOffer.code
+                          ? <><Check size={12} /> Applied</>
+                          : cart.length > 0 && subtotal >= Number(activeOffer.minOrder || 0)
+                            ? 'Apply'
+                            : 'Use Code'}
+                      </button>
+                    </div>
+
+                    {availableCoupons.length > 1 && (
+                      <div className="kiosk-offer-dots">
+                        {availableCoupons.map((c, idx) => (
+                          <button
+                            key={c.id}
+                            type="button"
+                            className={idx === (activeOfferIdx % availableCoupons.length) ? 'active' : ''}
+                            aria-label={`Show offer ${c.code}`}
+                            onClick={() => setActiveOfferIdx(idx)}
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <div className="kiosk-offer-empty">
+                    <span className="kiosk-offer-tag">🏷️ DEALS &amp; OFFERS</span>
+                    <strong>Fresh prices daily</strong>
+                    <small>Festival coupons &amp; special promos appear here automatically.</small>
+                  </div>
+                )}
+              </div>
+
               <div className="kiosk-hero-art" aria-hidden="true">
                 {comboDeal?.emoji || '🛒'}
               </div>
@@ -271,7 +403,7 @@ export default function KioskView({
                 In Stock Only
               </button>
 
-              <button type="button" className="sf-btn-secondary" onClick={onRefreshProducts} title="Refresh live catalog">
+              <button type="button" className="sf-btn-secondary" onClick={() => { onRefreshProducts?.(); loadCoupons() }} title="Refresh live catalog & offers">
                 <RefreshCw size={14} className={loadingProducts ? 'send-spinner' : ''} /> Refresh
               </button>
             </div>

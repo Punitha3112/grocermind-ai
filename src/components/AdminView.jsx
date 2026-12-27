@@ -1193,7 +1193,12 @@ export default function AdminView({
         {tab === 'coupons' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
             <form className="order-card" onSubmit={handleCreateCoupon}>
-              <strong style={{ fontFamily: "'Space Grotesk', sans-serif", fontSize: 15 }}>Create Promo Coupon</strong>
+              <div>
+                <strong style={{ fontFamily: "'Space Grotesk', sans-serif", fontSize: 15 }}>Create Promo / Festival Coupon</strong>
+                <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 2 }}>
+                  Active coupons appear automatically on the <strong>Order Kiosk hero banner</strong> &amp; inside <strong>Grovia AI</strong>. Use words like <code>FEST</code>, <code>PONGAL</code>, <code>DIWALI</code>, or <code>NEWYEAR</code> for a gold Festival badge!
+                </div>
+              </div>
               {couponMsg && <div className="sf-error-box" style={{ margin: 0 }}>{couponMsg}</div>}
               <div className="form-2col" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))' }}>
                 <input
@@ -1253,7 +1258,9 @@ export default function AdminView({
             </form>
 
             <div className="coupon-grid">
-              {coupons.map(c => (
+              {coupons.map(c => {
+                const isFest = /fest|diwali|deepavali|pongal|christmas|xmas|new\s*year|holi|eid|onam|navratri|ugadi|vishu|sankranti|holiday|special|season|mega|celebrat|bonanza/i.test(`${c.code} ${c.description}`)
+                return (
                 <div key={c.id} className="coupon-card">
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                     <span className="coupon-code-big">{c.code}</span>
@@ -1266,6 +1273,11 @@ export default function AdminView({
                       {c.isActive ? 'Active' : 'Paused'}
                     </button>
                   </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <span className={`kiosk-offer-tag ${isFest ? 'fest' : ''}`}>
+                      {isFest ? '🎉 FESTIVAL OFFER' : '🏷️ LIVE OFFER'}
+                    </span>
+                  </div>
                   <div style={{ fontSize: 12.5, color: 'var(--muted)' }}>{c.description || `${c.discountType === 'percent' ? `${c.discountValue}%` : `₹${c.discountValue}`} OFF`}</div>
                   <div style={{ fontSize: 11.5, color: 'var(--text)' }}>
                     Min ₹{c.minOrder}{c.maxDiscount ? ` · Max off ₹${c.maxDiscount}` : ''} · Used <strong>{c.usageCount}</strong>×
@@ -1276,7 +1288,8 @@ export default function AdminView({
                     </button>
                   </div>
                 </div>
-              ))}
+                )
+              })}
             </div>
           </div>
         )}
