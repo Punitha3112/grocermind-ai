@@ -558,7 +558,7 @@ const GROVIA_TOOLS = [
         type: "function",
         function: {
             name: "place_store_order",
-            description: "REAL checkout tool: Places an actual order in Neon Postgres, creates a bill/invoice (INV-2026-XXXX), deducts product stock, updates budget spent, and marks items in shopping list. Use whenever the user says 'order', 'buy', 'purchase', 'checkout', 'book', or 'place order' for store products!",
+            description: "REAL checkout tool: Prepares an order bill (zero GST) & scannable QR payment session (PAY-XXXXXXXX) in Neon Postgres so the user can pay via UPI/Card/Cash on mobile or laptop and then get their generated invoice. Use whenever the user says 'order', 'buy', 'purchase', 'checkout', 'book', 'pay', or 'place order' for store products!",
             parameters: {
                 type: "object",
                 properties: {
@@ -906,7 +906,7 @@ async function executeTool(name, rawArgs = {}, sideEffects = null) {
                     qty: entry.qty
                 }));
 
-                const order = await createOrder({
+                const session = await createPaymentSession({
                     customerName: args.customerName || "Chat Customer",
                     customerPhone: args.customerPhone || "",
                     orderType: args.orderType || "Pickup",
@@ -916,17 +916,12 @@ async function executeTool(name, rawArgs = {}, sideEffects = null) {
                     items: orderItems
                 });
 
-                // Mirror spend, note & checked shopping list into Grovia memory
-                memory.budget.spent = Math.round(((memory.budget.spent || 0) + order.total) * 100) / 100;
-                const orderNote = `Ordered ${order.orderCode} (${order.invoiceNumber}, ₹${order.total}) via Grovia Chat`;
-                memory.preferences.notes = [...(memory.preferences.notes || []).slice(-14), orderNote];
-
-                for (const line of order.items || []) {
+                // Mirror items into shopping list (checked once payment completes)
+                for (const line of session.items || []) {
                     const existing = memory.shoppingList.find(i => normName(i.name) === normName(line.name));
                     if (existing) {
                         existing.qty = line.qty;
                         existing.estPrice = line.lineTotal;
-                        existing.checked = true;
                     } else {
                         memory.shoppingList.push({
                             name: line.name,
@@ -934,31 +929,30 @@ async function executeTool(name, rawArgs = {}, sideEffects = null) {
                             unit: line.unit,
                             category: line.category,
                             estPrice: line.lineTotal,
-                            checked: true
+                            checked: false
                         });
                     }
                 }
                 saveMemory();
 
-                if (sideEffects?.placedOrders) {
-                    sideEffects.placedOrders.push(order);
+                if (sideEffects?.paymentSessions) {
+                    sideEffects.paymentSessions.push(session);
                 }
 
                 return {
                     ok: true,
-                    order: {
-                        id: order.id,
-                        orderCode: order.orderCode,
-                        invoiceNumber: order.invoiceNumber,
-                        customerName: order.customerName,
-                        orderType: order.orderType,
-                        paymentMethod: order.paymentMethod,
-                        couponCode: order.couponCode,
-                        discountAmount: order.discountAmount,
-                        subtotal: order.subtotal,
-                        total: order.total,
-                        status: order.status,
-                        items: order.items
+                    status: "PENDING_PAYMENT",
+                    paymentSession: {
+                        id: session.id,
+                        payPath: `/pay/${session.id}`,
+                        customerName: session.customerName,
+                        orderType: session.orderType,
+                        paymentMethod: session.paymentMethod,
+                        couponCode: session.couponCode,
+                        discountAmount: session.discountAmount,
+                        subtotal: session.subtotal,
+                        total: session.total,
+                        items: session.items
                     },
                     missing,
                     outOfStock
@@ -1080,8 +1074,8 @@ REAL TOOLS & HONESTY:
   6. search_store_catalog (LIVE GrocerMind kiosk products & real ₹ prices from Neon!)
   7. get_order_history (real past Kiosk orders & totals from Neon!)
   8. add_to_kiosk_cart (add live store products straight to the Kiosk Bag & shopping list!)
-  9. place_store_order (PLACES A REAL ORDER in Neon Postgres, creates invoice INV-2026-XXXX, deducts stock, updates budget & shopping list!)
-- Whenever the user asks to **order**, **buy**, **purchase**, **book**, or **place order** for store items (e.g. "order 2 kg rice", "buy milk and paneer", "place order"), ALWAYS call **place_store_order** right away — no need to ask twice unless an item is missing from the catalog! Then confirm the **order code**, **invoice number**, **items**, and **final total in ₹** (no GST — our store has zero GST).
+  9. place_store_order (Creates a LIVE order bill & QR payment session PAY-XXXXXXXX in Neon Postgres with zero GST so the user can pay via UPI/Card/Cash and auto-generate their invoice!)
+- Whenever the user asks to **order**, **buy**, **purchase**, **book**, **pay**, or **place order** for store items (e.g. "order 2 kg rice", "buy milk and paneer", "place order"), ALWAYS call **place_store_order** right away — then confirm the **items**, **total in ₹ (zero GST)**, and **payment session ID**, and let them know to tap **Scan QR & Pay** (or **Open Pay Page**) below to complete payment and generate their bill!
 - Whenever the user asks to **"add to list"** or **"add to cart/bag"** for items available in the store catalog, call **manage_shopping_list** (action: "add") AND **add_to_kiosk_cart** so BOTH the shopping list AND the live Kiosk Bag update automatically!
 - If the user asks about ANY product, price, promo badge, or combo in our store, ALWAYS check the LIVE GrocerMind Kiosk Catalog above and call search_store_catalog (and calculate_grocery_total for multi-unit math). If an item is not found, politely say you couldn't find it in the store catalog and ask if they meant a similar item — NEVER use the off-topic disclaimer for grocery questions.
 - NEVER claim you saved, updated, removed, or calculated anything unless the tool actually succeeded in this turn.
@@ -1189,7 +1183,7 @@ async function runGroceryAgent({ userText, validHistory, selectedMode, selectedL
     ];
 
     const toolsUsed = [];
-    const sideEffects = { placedOrders: [], cartAdditions: [] };
+    const sideEffects = { placedOrders: [], paymentSessions: [], cartAdditions: [] };
 
     for (let step = 0; step < MAX_TOOL_STEPS; step++) {
         let response;
@@ -1237,6 +1231,7 @@ async function runGroceryAgent({ userText, validHistory, selectedMode, selectedL
                 reply: cleanModelText(assistantMsg.content),
                 toolsUsed,
                 placedOrders: sideEffects.placedOrders,
+                paymentSessions: sideEffects.paymentSessions,
                 cartAdditions: sideEffects.cartAdditions,
                 modelUsed: response.model || SMART_MODEL
             };
@@ -1684,6 +1679,7 @@ app.post(["/chat", "/api/chat"], async (req, res) => {
             reply: agentResult.reply,
             toolsUsed: agentResult.toolsUsed,
             placedOrders: agentResult.placedOrders || [],
+            paymentSessions: agentResult.paymentSessions || [],
             cartAdditions: agentResult.cartAdditions || [],
             modelUsed: agentResult.modelUsed,
             memorySummary: getMemorySummary()

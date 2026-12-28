@@ -16,6 +16,7 @@ import {
 import KioskView from './components/KioskView'
 import ProductsView from './components/ProductsView'
 import BillModal from './components/BillModal'
+import PaymentQrModal from './components/PaymentQrModal'
 import AdminView from './components/AdminView'
 import MobilePayView from './components/MobilePayView'
 import './styles/storefront.css'
@@ -98,7 +99,7 @@ const TOOL_BADGES = {
   search_store_catalog: { label: '🛍️ Store catalog checked', tone: 'green' },
   get_order_history: { label: '🧾 Order history read', tone: 'blue' },
   add_to_kiosk_cart: { label: '🛒 Added to bag', tone: 'green' },
-  place_store_order: { label: '🧾 Order placed!', tone: 'gold' }
+  place_store_order: { label: '💳 Ready to pay', tone: 'gold' }
 }
 
 function parseReplyAndChips(text) {
@@ -780,6 +781,7 @@ function App() {
     catch { return [] }
   })
   const [sidebarProductsOpen, setSidebarProductsOpen] = useState(true)
+  const [chatPaySession, setChatPaySession] = useState(null)
   const [chatBillOrder, setChatBillOrder] = useState(null)
 
   const [menuState, setMenuState] = useState(null)
@@ -1512,6 +1514,7 @@ function App() {
 
       const replyText = data.reply || 'No AI response received.'
       const placedOrders = Array.isArray(data.placedOrders) ? data.placedOrders : []
+      const paymentSessions = Array.isArray(data.paymentSessions) ? data.paymentSessions : []
       const cartAdditions = Array.isArray(data.cartAdditions) ? data.cartAdditions : []
 
       if (cartAdditions.length > 0) {
@@ -1532,6 +1535,11 @@ function App() {
         showToast(`Added ${cartAdditions.length} item(s) to your bag!`)
       }
 
+      if (paymentSessions.length > 0) {
+        setChatPaySession(paymentSessions[0])
+        showToast('Bill ready! Scan the QR code to pay.')
+      }
+
       if (placedOrders.length > 0) {
         refreshProducts()
         refreshOrders()
@@ -1543,6 +1551,7 @@ function App() {
         text: replyText,
         toolsUsed: Array.isArray(data.toolsUsed) ? [...new Set(data.toolsUsed.map(t => (typeof t === 'string' ? t : t?.name)).filter(Boolean))] : [],
         placedOrders,
+        paymentSessions,
         reactions: [],
         time: formatTime()
       }])
@@ -2540,6 +2549,41 @@ function App() {
                               {item.isError && <AlertCircle size={17} style={{ flexShrink: 0, marginTop: 3 }} />}
                               <span>{item.isError ? item.text : renderFormattedText(parsed.cleanText)}</span>
                             </div>
+                            {isBot && Array.isArray(item.paymentSessions) && item.paymentSessions.length > 0 && (
+                              <div className="chat-order-cards">
+                                {item.paymentSessions.map((ps, pi) => (
+                                  <div key={pi} className="chat-order-card" style={{ borderColor: 'var(--gold-edge)', background: 'linear-gradient(125deg, rgba(255,209,102,0.14), rgba(0,255,136,0.08))' }}>
+                                    <div>
+                                      <div className="chat-order-title" style={{ color: 'var(--gold)' }}>
+                                        💳 Payment Ready · {ps.id}
+                                      </div>
+                                      <div className="chat-order-sub">
+                                        {(ps.items || []).map(l => `${l.qty}× ${l.name}`).join(', ')} · <strong>₹{Number(ps.total).toFixed(2)}</strong>
+                                      </div>
+                                    </div>
+                                    <div className="row-btn-group">
+                                      <button
+                                        type="button"
+                                        className="sf-btn-primary"
+                                        style={{ height: 32, fontSize: 11.5, padding: '0 12px' }}
+                                        onClick={() => setChatPaySession(ps)}
+                                      >
+                                        Scan QR &amp; Pay
+                                      </button>
+                                      <a
+                                        className="sf-btn-secondary"
+                                        href={`/pay/${encodeURIComponent(ps.id)}`}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        style={{ height: 32, fontSize: 11.5, textDecoration: 'none' }}
+                                      >
+                                        Pay Page
+                                      </a>
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
                             {isBot && Array.isArray(item.placedOrders) && item.placedOrders.length > 0 && (
                               <div className="chat-order-cards">
                                 {item.placedOrders.map((ord, oi) => (
@@ -2957,6 +3001,33 @@ function App() {
             <div className="modal-actions"><button type="button" className="btn-ghost" onClick={() => setProjectModal(null)}>Cancel</button><button type="submit" className="btn-primary">Create</button></div>
           </form>
         </div>
+      )}
+
+      {chatPaySession && (
+        <PaymentQrModal
+          apiBase={API_BASE}
+          session={chatPaySession}
+          onPaid={order => {
+            const paidId = chatPaySession.id
+            setChatPaySession(null)
+            setChatBillOrder(order)
+            updateConversation(prev => prev.map(msg => {
+              if (!Array.isArray(msg.paymentSessions)) return msg
+              const matched = msg.paymentSessions.some(ps => ps.id === paidId)
+              if (!matched) return msg
+              return {
+                ...msg,
+                paymentSessions: msg.paymentSessions.filter(ps => ps.id !== paidId),
+                placedOrders: [...(msg.placedOrders || []), order]
+              }
+            }))
+            refreshProducts()
+            refreshOrders()
+            showToast(`Payment successful! Bill ${order.invoiceNumber} generated!`)
+          }}
+          onCancel={() => setChatPaySession(null)}
+          showToast={showToast}
+        />
       )}
 
       {chatBillOrder && (
