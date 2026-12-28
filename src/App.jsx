@@ -11,7 +11,7 @@ import {
   ArchiveRestore, Trash2, MoreHorizontal, Search,
   SlidersHorizontal, Download, Mic, MicOff,
   Volume2, VolumeX, Globe, AudioLines,
-  Store, ShoppingBag, ReceiptText
+  Store, ShoppingBag, ReceiptText, QrCode, Truck
 } from 'lucide-react'
 import KioskView from './components/KioskView'
 import ProductsView from './components/ProductsView'
@@ -783,6 +783,7 @@ function App() {
   const [sidebarProductsOpen, setSidebarProductsOpen] = useState(true)
   const [chatPaySession, setChatPaySession] = useState(null)
   const [chatBillOrder, setChatBillOrder] = useState(null)
+  const [chatCheckingOut, setChatCheckingOut] = useState('')
 
   const [menuState, setMenuState] = useState(null)
   const [showProjectSub, setShowProjectSub] = useState(false)
@@ -847,6 +848,10 @@ function App() {
     { name: 'Order Kiosk', icon: Store, tag: 'LIVE' }
   ]
   const cartCount = useMemo(() => cart.reduce((s, item) => s + (item.qty || 0), 0), [cart])
+  const cartSubtotal = useMemo(
+    () => Math.round(cart.reduce((s, item) => s + Number(item.product?.price || 0) * (item.qty || 0), 0) * 100) / 100,
+    [cart]
+  )
   const suggestions = [
     { icon: ShoppingBasket, tag: 'LIST', title: 'Shopping list', description: 'Organize your weekly essentials smartly', prompt: 'Help me create a weekly grocery shopping list.' },
     { icon: Wallet, tag: 'BUDGET', title: 'Smart budget', description: 'Plan groceries and save every week', prompt: 'Help me plan groceries within a budget of ₹2000.' },
@@ -1257,6 +1262,88 @@ function App() {
 
   function clearCart() {
     setCart([])
+  }
+
+  async function handleChatCheckoutQr() {
+    if (cart.length === 0 || chatCheckingOut) return
+    setChatCheckingOut('qr')
+    try {
+      const items = cart.map(i => ({ productId: i.product.id, qty: i.qty }))
+      const summary = cart.map(i => `${i.qty}× ${i.product.name}`).join(', ')
+      const res = await fetch(`${API_BASE}/api/payments/create`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          customerName: 'Chat Customer',
+          orderType: 'Pickup',
+          paymentMethod: 'UPI',
+          notes: 'Express QR checkout from Grovia Chat',
+          items
+        })
+      })
+      const data = await res.json()
+      if (!res.ok || !data.ok) throw new Error(data.error || 'Could not start payment session.')
+      const session = data.session
+      setCart([])
+      updateConversation(prev => [
+        ...prev,
+        { sender: 'You', text: `Checkout (${summary}) — QR / Online Pay`, time: formatTime() },
+        {
+          sender: 'Grovia',
+          text: `Your payment link is ready for **${summary}** — **₹${Number(session.total).toFixed(2)}** (zero GST).\nScan the QR code below, open the **Pay Page**, or switch to **Pay on Delivery** anytime.`,
+          time: formatTime(),
+          paymentSessions: [session]
+        }
+      ])
+      setChatPaySession(session)
+      showToast(`QR Payment ready · ${session.id}`)
+    } catch (err) {
+      showToast(err.message || 'Could not start QR checkout')
+    } finally {
+      setChatCheckingOut('')
+    }
+  }
+
+  async function handleChatCheckoutCod() {
+    if (cart.length === 0 || chatCheckingOut) return
+    setChatCheckingOut('cod')
+    try {
+      const items = cart.map(i => ({ productId: i.product.id, qty: i.qty }))
+      const summary = cart.map(i => `${i.qty}× ${i.product.name}`).join(', ')
+      const res = await fetch(`${API_BASE}/api/orders`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          customerName: 'Chat Customer',
+          orderType: 'Delivery',
+          paymentMethod: 'Pay on Delivery',
+          notes: 'Express Pay on Delivery from Grovia Chat',
+          items
+        })
+      })
+      const data = await res.json()
+      if (!res.ok || !data.ok) throw new Error(data.error || 'Could not place order.')
+      const order = data.order
+      setCart([])
+      updateConversation(prev => [
+        ...prev,
+        { sender: 'You', text: `Order (${summary}) — Pay on Delivery`, time: formatTime() },
+        {
+          sender: 'Grovia',
+          text: `Your order is confirmed! 🎉\n- **Order Code:** ${order.orderCode}\n- **Invoice #:** ${order.invoiceNumber}\n- **Total:** ₹${Number(order.total).toFixed(2)} (zero GST)\n- **Payment:** Pay on Delivery`,
+          time: formatTime(),
+          placedOrders: [order]
+        }
+      ])
+      setChatBillOrder(order)
+      refreshProducts()
+      refreshOrders()
+      showToast(`Order placed (Pay on Delivery) · ${order.invoiceNumber}`)
+    } catch (err) {
+      showToast(err.message || 'Could not place Pay on Delivery order')
+    } finally {
+      setChatCheckingOut('')
+    }
   }
 
   function handleReorder(order) {
@@ -2294,7 +2381,14 @@ function App() {
                       key={prod.id}
                       type="button"
                       className="sb-product-row"
-                      onClick={() => { addToCart(prod); showToast(`Added ${prod.name} (₹${prod.price}) to bag!`) }}
+                      onClick={() => {
+                        addToCart(prod)
+                        if (activeView === 'Chat') {
+                          showToast(`Added ${prod.name} (₹${prod.price}) — ready to pay below!`)
+                        } else {
+                          showToast(`Added ${prod.name} (₹${prod.price}) to bag!`)
+                        }
+                      }}
                       title={`Click to add ${prod.name} (${prod.stock} in stock)`}
                     >
                       <span className="sb-prod-emoji">{prod.emoji || '🛒'}</span>
@@ -2754,6 +2848,89 @@ function App() {
                   <div className="locked-banner">
                     <span><Lock size={14} /> This chat is locked. Unlock it to continue chatting.</span>
                     <button onClick={() => toggleLock(activeChat.id)}>Unlock</button>
+                  </div>
+                )}
+
+                {cart.length > 0 && (
+                  <div className="chat-bag-tray" aria-label="Express checkout bag">
+                    <div className="chat-bag-head">
+                      <div className="chat-bag-title">
+                        <ShoppingBag size={14} />
+                        <span>Express Checkout</span>
+                        <span className="chat-bag-pill">{cartCount} item{cartCount === 1 ? '' : 's'}</span>
+                        <strong className="chat-bag-total">₹{cartSubtotal.toFixed(0)}</strong>
+                        <span className="chat-bag-nogst">Zero GST</span>
+                      </div>
+                      <div className="chat-bag-head-actions">
+                        <button
+                          type="button"
+                          className="chat-bag-link"
+                          onClick={() => handleNavClick('Order Kiosk')}
+                          title="Open Order Kiosk for coupons, combos, and pickup/delivery options"
+                        >
+                          <Store size={12} /> Kiosk
+                        </button>
+                        <button
+                          type="button"
+                          className="chat-bag-clear"
+                          onClick={clearCart}
+                          title="Clear bag"
+                          disabled={Boolean(chatCheckingOut)}
+                        >
+                          <X size={13} />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="chat-bag-chips">
+                      {cart.map(({ product, qty }) => (
+                        <div key={product.id} className="chat-bag-chip">
+                          <span className="chat-bag-chip-emoji">{product.emoji || '🛒'}</span>
+                          <span className="chat-bag-chip-name">{product.name}</span>
+                          <span className="chat-bag-chip-price">₹{(Number(product.price) * qty).toFixed(0)}</span>
+                          <span className="chat-bag-qty">
+                            <button
+                              type="button"
+                              aria-label={`Decrease ${product.name}`}
+                              onClick={() => updateCartQty(product.id, qty - 1)}
+                              disabled={Boolean(chatCheckingOut)}
+                            >
+                              −
+                            </button>
+                            <span>{qty}</span>
+                            <button
+                              type="button"
+                              aria-label={`Increase ${product.name}`}
+                              onClick={() => updateCartQty(product.id, qty + 1)}
+                              disabled={Boolean(chatCheckingOut) || qty >= (product.stock ?? 99)}
+                            >
+                              +
+                            </button>
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="chat-bag-actions">
+                      <button
+                        type="button"
+                        className="chat-bag-btn-qr"
+                        onClick={handleChatCheckoutQr}
+                        disabled={Boolean(chatCheckingOut)}
+                      >
+                        <QrCode size={14} />
+                        {chatCheckingOut === 'qr' ? 'Creating QR…' : `Pay with QR · ₹${cartSubtotal.toFixed(0)}`}
+                      </button>
+                      <button
+                        type="button"
+                        className="chat-bag-btn-cod"
+                        onClick={handleChatCheckoutCod}
+                        disabled={Boolean(chatCheckingOut)}
+                      >
+                        <Truck size={14} />
+                        {chatCheckingOut === 'cod' ? 'Placing Order…' : 'Pay on Delivery'}
+                      </button>
+                    </div>
                   </div>
                 )}
 
