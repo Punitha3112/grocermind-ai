@@ -1,14 +1,15 @@
 import { useEffect, useState } from 'react'
 import {
   CheckCircle2, Lock, ShoppingBasket, Smartphone, CreditCard, Banknote,
-  ReceiptText, ArrowLeft, Loader2, AlertCircle
+  Truck, ReceiptText, ArrowLeft, Loader2, AlertCircle
 } from 'lucide-react'
 import BillModal from './BillModal'
 
 const PAY_METHODS = [
   { id: 'UPI', label: 'UPI', sub: 'GPay / PhonePe / Paytm', icon: Smartphone },
   { id: 'Card', label: 'Card', sub: 'Debit / Credit', icon: CreditCard },
-  { id: 'Cash', label: 'Cash', sub: 'Counter Pay', icon: Banknote }
+  { id: 'Cash', label: 'Cash', sub: 'Counter Pay', icon: Banknote },
+  { id: 'Pay on Delivery', label: 'Pay on Delivery', sub: 'Cash / UPI at Doorstep', icon: Truck }
 ]
 
 export default function MobilePayView({ apiBase, paymentId, onGoToStore }) {
@@ -95,7 +96,7 @@ export default function MobilePayView({ apiBase, paymentId, onGoToStore }) {
         ) : session?.status === 'PAID' && order ? (
           <div className="mobile-pay-success">
             <div className="pay-success-icon lg"><CheckCircle2 size={50} /></div>
-            <h2>Payment Successful!</h2>
+            <h2>{order.paymentMethod === 'Pay on Delivery' ? 'Order Confirmed (Pay on Delivery)!' : 'Payment Successful!'}</h2>
             <p className="bill-sub">
               Your order is confirmed and synced live with the store kiosk &amp; Neon Postgres.
             </p>
@@ -185,8 +186,10 @@ export default function MobilePayView({ apiBase, paymentId, onGoToStore }) {
               onClick={handlePayNow}
             >
               {paying
-                ? <><Loader2 size={18} className="spin-icon" /> Processing Payment…</>
-                : <><Lock size={16} /> Pay ₹{Number(session.total).toFixed(2)} Now</>}
+                ? <><Loader2 size={18} className="spin-icon" /> Confirming…</>
+                : method === 'Pay on Delivery'
+                  ? <><Truck size={16} /> Confirm Pay on Delivery · ₹{Number(session.total).toFixed(2)}</>
+                  : <><Lock size={16} /> Pay ₹{Number(session.total).toFixed(2)} Now</>}
             </button>
 
             <p className="mobile-pay-foot">

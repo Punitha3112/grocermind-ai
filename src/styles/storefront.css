@@ -1552,7 +1552,7 @@
   cursor: pointer;
 }
 .coupon-chip.active { background: var(--green); color: #021d0f; border-style: solid; border-color: var(--green); }
-.pay-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+.pay-row { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
 .pay-opt {
   padding: 6px 4px;
   border-radius: 9px;

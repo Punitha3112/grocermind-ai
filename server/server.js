@@ -576,7 +576,7 @@ const GROVIA_TOOLS = [
                     customerName: { type: ["string", "null"], description: "Optional customer name (default 'Walk-in Guest')" },
                     customerPhone: { type: ["string", "null"] },
                     orderType: { type: ["string", "null"], enum: ["Pickup", "Delivery", "In-Store", null] },
-                    paymentMethod: { type: ["string", "null"], enum: ["UPI", "Card", "Cash", null] },
+                    paymentMethod: { type: ["string", "null"], enum: ["UPI", "Card", "Cash", "Pay on Delivery", null] },
                     couponCode: { type: ["string", "null"], description: "Optional promo code like FRESH10 or SAVE50" },
                     notes: { type: ["string", "null"] }
                 },
@@ -906,6 +906,48 @@ async function executeTool(name, rawArgs = {}, sideEffects = null) {
                     qty: entry.qty
                 }));
 
+                const requestedMethod = String(args.paymentMethod || "").trim();
+                const isCod = requestedMethod === "Pay on Delivery";
+
+                if (isCod) {
+                    const order = await createOrder({
+                        customerName: args.customerName || "Chat Customer",
+                        customerPhone: args.customerPhone || "",
+                        orderType: args.orderType || "Delivery",
+                        paymentMethod: "Pay on Delivery",
+                        couponCode: args.couponCode || "",
+                        notes: args.notes || "Pay on Delivery via Grovia AI Chat",
+                        items: orderItems
+                    });
+                    memory.budget.spent = Math.round(((memory.budget.spent || 0) + order.total) * 100) / 100;
+                    const orderNote = `Ordered ${order.orderCode} (${order.invoiceNumber}, ₹${order.total}, Pay on Delivery) via Grovia Chat`;
+                    memory.preferences.notes = [...(memory.preferences.notes || []).slice(-14), orderNote];
+                    for (const line of order.items || []) {
+                        const existing = memory.shoppingList.find(i => normName(i.name) === normName(line.name));
+                        if (existing) { existing.qty = line.qty; existing.estPrice = line.lineTotal; existing.checked = true; }
+                        else memory.shoppingList.push({ name: line.name, qty: line.qty, unit: line.unit, category: line.category, estPrice: line.lineTotal, checked: true });
+                    }
+                    saveMemory();
+                    if (sideEffects?.placedOrders) sideEffects.placedOrders.push(order);
+                    return {
+                        ok: true,
+                        status: "PLACED_COD",
+                        order: {
+                            id: order.id,
+                            orderCode: order.orderCode,
+                            invoiceNumber: order.invoiceNumber,
+                            paymentMethod: order.paymentMethod,
+                            orderType: order.orderType,
+                            subtotal: order.subtotal,
+                            discountAmount: order.discountAmount,
+                            total: order.total,
+                            items: order.items
+                        },
+                        missing,
+                        outOfStock
+                    };
+                }
+
                 const session = await createPaymentSession({
                     customerName: args.customerName || "Chat Customer",
                     customerPhone: args.customerPhone || "",
@@ -1074,8 +1116,10 @@ REAL TOOLS & HONESTY:
   6. search_store_catalog (LIVE GrocerMind kiosk products & real ₹ prices from Neon!)
   7. get_order_history (real past Kiosk orders & totals from Neon!)
   8. add_to_kiosk_cart (add live store products straight to the Kiosk Bag & shopping list!)
-  9. place_store_order (Creates a LIVE order bill & QR payment session PAY-XXXXXXXX in Neon Postgres with zero GST so the user can pay via UPI/Card/Cash and auto-generate their invoice!)
-- Whenever the user asks to **order**, **buy**, **purchase**, **book**, **pay**, or **place order** for store items (e.g. "order 2 kg rice", "buy milk and paneer", "place order"), ALWAYS call **place_store_order** right away — then confirm the **items**, **total in ₹ (zero GST)**, and **payment session ID**, and let them know to tap **Scan QR & Pay** (or **Open Pay Page**) below to complete payment and generate their bill!
+  9. place_store_order (Creates a LIVE order bill & QR payment session PAY-XXXXXXXX in Neon Postgres with zero GST so the user can pay via UPI/Card/Cash or Pay on Delivery and auto-generate their invoice!)
+- Whenever the user asks to **order**, **buy**, **purchase**, **book**, **pay**, or **place order** for store items (e.g. "order 2 kg rice", "buy milk and paneer", "place order"):
+  - If they ask for **Pay on Delivery / Cash on Delivery / COD**, pass paymentMethod: "Pay on Delivery" so it places the confirmed order immediately!
+  - Otherwise call **place_store_order** right away — then confirm the **items**, **total in ₹ (zero GST)**, and **payment session ID**, and let them know they can tap **Scan QR & Pay**, **Pay Page**, or **Pay on Delivery** below to finish and generate their bill!
 - Whenever the user asks to **"add to list"** or **"add to cart/bag"** for items available in the store catalog, call **manage_shopping_list** (action: "add") AND **add_to_kiosk_cart** so BOTH the shopping list AND the live Kiosk Bag update automatically!
 - If the user asks about ANY product, price, promo badge, or combo in our store, ALWAYS check the LIVE GrocerMind Kiosk Catalog above and call search_store_catalog (and calculate_grocery_total for multi-unit math). If an item is not found, politely say you couldn't find it in the store catalog and ask if they meant a similar item — NEVER use the off-topic disclaimer for grocery questions.
 - NEVER claim you saved, updated, removed, or calculated anything unless the tool actually succeeded in this turn.

@@ -551,7 +551,7 @@ export default function AdminView({
 
   const revenueBreakdown = useMemo(() => {
     const valid = orders.filter(o => o.status !== 'Cancelled')
-    const byPay = { UPI: 0, Card: 0, Cash: 0 }
+    const byPay = { UPI: 0, Card: 0, Cash: 0, 'Pay on Delivery': 0 }
     let discounts = 0
     const itemTotals = new Map()
     for (const o of valid) {
@@ -1008,6 +1008,7 @@ export default function AdminView({
                   <div className="rev-mini-box"><span>UPI Payments</span><strong>₹{revenueBreakdown.byPay.UPI.toFixed(2)}</strong></div>
                   <div className="rev-mini-box"><span>Card Payments</span><strong>₹{revenueBreakdown.byPay.Card.toFixed(2)}</strong></div>
                   <div className="rev-mini-box"><span>Cash Payments</span><strong>₹{revenueBreakdown.byPay.Cash.toFixed(2)}</strong></div>
+                  <div className="rev-mini-box"><span>Pay on Delivery</span><strong>₹{revenueBreakdown.byPay['Pay on Delivery'].toFixed(2)}</strong></div>
                   <div className="rev-mini-box"><span>Coupon Discounts</span><strong style={{ color: 'var(--gold)' }}>₹{revenueBreakdown.discounts.toFixed(2)}</strong></div>
                 </div>
                 {revenueBreakdown.topItems.length > 0 && (

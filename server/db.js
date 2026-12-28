@@ -1245,7 +1245,7 @@ export async function createOrder({ customerName, customerPhone, orderType, paym
 
     const allowedTypes = ["Pickup", "Delivery", "In-Store"];
     const safeType = allowedTypes.includes(orderType) ? orderType : "Pickup";
-    const allowedPay = ["UPI", "Card", "Cash"];
+    const allowedPay = ["UPI", "Card", "Cash", "Pay on Delivery"];
     const safePay = allowedPay.includes(paymentMethod) ? paymentMethod : "UPI";
     const safeName = String(customerName || "Walk-in Guest").trim().slice(0, 60) || "Walk-in Guest";
     const safePhone = String(customerPhone || "").trim().slice(0, 20);
@@ -1379,7 +1379,7 @@ export async function createPaymentSession({ customerName, customerPhone, orderT
 
     const paymentId = `PAY-${crypto.randomBytes(4).toString("hex").toUpperCase()}`;
     const safeType = ["Pickup", "Delivery", "In-Store"].includes(orderType) ? orderType : "Pickup";
-    const safePay = ["UPI", "Card", "Cash"].includes(paymentMethod) ? paymentMethod : "UPI";
+    const safePay = ["UPI", "Card", "Cash", "Pay on Delivery"].includes(paymentMethod) ? paymentMethod : "UPI";
     const safeName = String(customerName || "Walk-in Guest").trim().slice(0, 60) || "Walk-in Guest";
     const safePhone = String(customerPhone || "").trim().slice(0, 20);
 
@@ -1422,7 +1422,7 @@ export async function confirmPaymentSession(id, chosenMethod) {
     }
 
     const s = existing.session;
-    const finalMethod = ["UPI", "Card", "Cash"].includes(chosenMethod) ? chosenMethod : s.paymentMethod;
+    const finalMethod = ["UPI", "Card", "Cash", "Pay on Delivery"].includes(chosenMethod) ? chosenMethod : s.paymentMethod;
 
     const order = await createOrder({
         customerName: s.customerName,

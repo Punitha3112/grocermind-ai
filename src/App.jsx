@@ -2579,6 +2579,39 @@ function App() {
                                       >
                                         Pay Page
                                       </a>
+                                      <button
+                                        type="button"
+                                        className="sf-btn-secondary"
+                                        style={{ height: 32, fontSize: 11.5 }}
+                                        onClick={async () => {
+                                          try {
+                                            const r = await fetch(`${API_BASE}/api/payments/${encodeURIComponent(ps.id)}/confirm`, {
+                                              method: 'POST',
+                                              headers: { 'Content-Type': 'application/json' },
+                                              body: JSON.stringify({ paymentMethod: 'Pay on Delivery' })
+                                            })
+                                            const d = await r.json()
+                                            if (!r.ok || !d.ok) throw new Error(d.error || 'Could not confirm')
+                                            updateConversation(prev => prev.map(msg => {
+                                              if (!Array.isArray(msg.paymentSessions)) return msg
+                                              if (!msg.paymentSessions.some(x => x.id === ps.id)) return msg
+                                              return {
+                                                ...msg,
+                                                paymentSessions: msg.paymentSessions.filter(x => x.id !== ps.id),
+                                                placedOrders: [...(msg.placedOrders || []), d.order]
+                                              }
+                                            }))
+                                            setChatBillOrder(d.order)
+                                            refreshProducts()
+                                            refreshOrders()
+                                            showToast(`Order confirmed (Pay on Delivery) · ${d.order.invoiceNumber}`)
+                                          } catch (err) {
+                                            showToast(err.message)
+                                          }
+                                        }}
+                                      >
+                                        Pay on Delivery
+                                      </button>
                                     </div>
                                   </div>
                                 ))}

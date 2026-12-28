@@ -188,18 +188,39 @@ export default function KioskView({
     setPlacing(true)
     try {
       const activeCouponCode = appliedCoupon && subtotal >= Number(appliedCoupon.minOrder || 0) ? appliedCoupon.code : ''
+      const payload = {
+        customerName: customerName.trim() || 'Walk-in Guest',
+        customerPhone: customerPhone.trim(),
+        orderType: paymentMethod === 'Pay on Delivery' ? 'Delivery' : orderType,
+        paymentMethod,
+        couponCode: activeCouponCode,
+        notes: notes.trim(),
+        items: cart.map(item => ({ productId: item.product.id, qty: item.qty }))
+      }
+
+      if (paymentMethod === 'Pay on Delivery') {
+        const res = await fetch(`${apiBase}/api/orders`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        })
+        const data = await res.json()
+        if (!res.ok) throw new Error(data.error || 'Could not place order')
+        setReceipt(data.order)
+        onClearCart()
+        setNotes('')
+        removeCoupon()
+        setMobileCartOpen(false)
+        onOrderPlaced?.(data.order)
+        onRefreshProducts?.()
+        showToast(`Order placed (Pay on Delivery)! Bill ${data.order.invoiceNumber} ready!`)
+        return
+      }
+
       const res = await fetch(`${apiBase}/api/payments/create`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          customerName: customerName.trim() || 'Walk-in Guest',
-          customerPhone: customerPhone.trim(),
-          orderType,
-          paymentMethod,
-          couponCode: activeCouponCode,
-          notes: notes.trim(),
-          items: cart.map(item => ({ productId: item.product.id, qty: item.qty }))
-        })
+        body: JSON.stringify(payload)
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || 'Could not start payment')
@@ -644,12 +665,15 @@ export default function KioskView({
             )}
 
             <div className="pay-row" role="group" aria-label="Payment method">
-              {['UPI', 'Card', 'Cash'].map(pm => (
+              {['UPI', 'Card', 'Cash', 'Pay on Delivery'].map(pm => (
                 <button
                   key={pm}
                   type="button"
                   className={`pay-opt ${paymentMethod === pm ? 'active' : ''}`}
-                  onClick={() => setPaymentMethod(pm)}
+                  onClick={() => {
+                    setPaymentMethod(pm)
+                    if (pm === 'Pay on Delivery') setOrderType('Delivery')
+                  }}
                 >
                   {pm}
                 </button>
@@ -673,7 +697,11 @@ export default function KioskView({
               disabled={cart.length === 0 || placing}
               onClick={handlePlaceOrder}
             >
-              {placing ? 'Creating Bill & QR…' : <>Place Order &amp; Show QR · ₹{grandTotal.toFixed(0)} <ArrowRight size={16} /></>}
+              {placing
+                ? 'Processing…'
+                : paymentMethod === 'Pay on Delivery'
+                  ? <>Place Order (Pay on Delivery) · ₹{grandTotal.toFixed(0)} <ArrowRight size={16} /></>
+                  : <>Place Order &amp; Show QR · ₹{grandTotal.toFixed(0)} <ArrowRight size={16} /></>}
             </button>
 
             <button type="button" className="ask-ai-link-btn" onClick={handleAskGroviaFromCart}>
