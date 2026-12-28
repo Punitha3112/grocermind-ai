@@ -14,6 +14,8 @@ import {
   Store, ShoppingBag, ReceiptText
 } from 'lucide-react'
 import KioskView from './components/KioskView'
+import ProductsView from './components/ProductsView'
+import BillModal from './components/BillModal'
 import AdminView from './components/AdminView'
 import MobilePayView from './components/MobilePayView'
 import './styles/storefront.css'
@@ -94,7 +96,9 @@ const TOOL_BADGES = {
   calculate_grocery_total: { label: '🧮 Math verified', tone: 'blue' },
   save_user_preference: { label: '🧠 Saved to memory', tone: 'gold' },
   search_store_catalog: { label: '🛍️ Store catalog checked', tone: 'green' },
-  get_order_history: { label: '🧾 Order history read', tone: 'blue' }
+  get_order_history: { label: '🧾 Order history read', tone: 'blue' },
+  add_to_kiosk_cart: { label: '🛒 Added to bag', tone: 'green' },
+  place_store_order: { label: '🧾 Order placed!', tone: 'gold' }
 }
 
 function parseReplyAndChips(text) {
@@ -775,6 +779,8 @@ function App() {
     try { return JSON.parse(localStorage.getItem('grovia-kiosk-cart') || '[]') }
     catch { return [] }
   })
+  const [sidebarProductsOpen, setSidebarProductsOpen] = useState(true)
+  const [chatBillOrder, setChatBillOrder] = useState(null)
 
   const [menuState, setMenuState] = useState(null)
   const [showProjectSub, setShowProjectSub] = useState(false)
@@ -829,8 +835,13 @@ function App() {
   const recentChats = useMemo(() => chats.filter(c => !c.archived && !c.pinned && !c.projectId), [chats])
   const archivedChats = useMemo(() => chats.filter(c => c.archived), [chats])
 
+  const availableProducts = useMemo(
+    () => products.filter(p => p.isAvailable && p.stock > 0),
+    [products]
+  )
   const menuItems = [
     { name: 'Chat', icon: MessageSquare, tag: 'AI' },
+    { name: 'Products', icon: Package, tag: availableProducts.length > 0 ? String(availableProducts.length) : 'NEW' },
     { name: 'Order Kiosk', icon: Store, tag: 'LIVE' }
   ]
   const cartCount = useMemo(() => cart.reduce((s, item) => s + (item.qty || 0), 0), [cart])
@@ -1500,7 +1511,41 @@ function App() {
       if (!response.ok) throw new Error(data.error || 'Server error')
 
       const replyText = data.reply || 'No AI response received.'
-      updateConversation(prev => [...prev,{sender: 'Grovia',text: replyText,toolsUsed: Array.isArray(data.toolsUsed) ? [...new Set(data.toolsUsed.map(t => (typeof t === 'string' ? t : t?.name)).filter(Boolean))] : [],reactions: [],time: formatTime()}])
+      const placedOrders = Array.isArray(data.placedOrders) ? data.placedOrders : []
+      const cartAdditions = Array.isArray(data.cartAdditions) ? data.cartAdditions : []
+
+      if (cartAdditions.length > 0) {
+        setCart(prev => {
+          const next = [...prev]
+          for (const add of cartAdditions) {
+            if (!add?.product?.id) continue
+            const qty = Math.max(1, Number(add.qty) || 1)
+            const idx = next.findIndex(i => i.product.id === add.product.id)
+            if (idx >= 0) {
+              next[idx] = { product: add.product, qty: Math.min(next[idx].qty + qty, add.product.stock ?? 99) }
+            } else {
+              next.push({ product: add.product, qty: Math.min(qty, add.product.stock ?? 99) })
+            }
+          }
+          return next
+        })
+        showToast(`Added ${cartAdditions.length} item(s) to your bag!`)
+      }
+
+      if (placedOrders.length > 0) {
+        refreshProducts()
+        refreshOrders()
+        showToast(`Order ${placedOrders[0].orderCode} placed in Neon Postgres!`)
+      }
+
+      updateConversation(prev => [...prev,{
+        sender: 'Grovia',
+        text: replyText,
+        toolsUsed: Array.isArray(data.toolsUsed) ? [...new Set(data.toolsUsed.map(t => (typeof t === 'string' ? t : t?.name)).filter(Boolean))] : [],
+        placedOrders,
+        reactions: [],
+        time: formatTime()
+      }])
       // Automatically speak back whenever asked by voice OR Live Voice Mode OR autoSpeak is ON!
       if (fromVoice || liveMode || autoSpeak) {
         if (liveMode && voiceModeOpenRef.current) {
@@ -2211,6 +2256,57 @@ function App() {
         </nav>
 
         <div className="sidebar-scroll">
+          {/* LIVE AVAILABLE PRODUCTS IN SIDEBAR */}
+          <div className="history-group">
+            <button
+              type="button"
+              className="archive-toggle"
+              onClick={() => setSidebarProductsOpen(p => !p)}
+              style={{ justifyContent: 'space-between', paddingRight: 8 }}
+            >
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                {sidebarProductsOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+                PRODUCTS ({availableProducts.length})
+              </span>
+              <span
+                style={{ color: 'var(--green)', fontSize: 10, fontWeight: 700, letterSpacing: 0.4 }}
+                onClick={e => { e.stopPropagation(); handleNavClick('Products') }}
+              >
+                View all
+              </span>
+            </button>
+            {sidebarProductsOpen && (
+              <div className="sb-products-list">
+                {availableProducts.length === 0 ? (
+                  <div className="history-empty">Loading live products…</div>
+                ) : (
+                  availableProducts.slice(0, 12).map(prod => (
+                    <button
+                      key={prod.id}
+                      type="button"
+                      className="sb-product-row"
+                      onClick={() => { addToCart(prod); showToast(`Added ${prod.name} (₹${prod.price}) to bag!`) }}
+                      title={`Click to add ${prod.name} (${prod.stock} in stock)`}
+                    >
+                      <span className="sb-prod-emoji">{prod.emoji || '🛒'}</span>
+                      <span className="sb-prod-name">{prod.name}</span>
+                      <span className="sb-prod-price">₹{Number(prod.price).toFixed(0)}</span>
+                    </button>
+                  ))
+                )}
+                {availableProducts.length > 12 && (
+                  <button
+                    type="button"
+                    className="sb-view-all-btn"
+                    onClick={() => handleNavClick('Products')}
+                  >
+                    + Show all {availableProducts.length} available products →
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
           {pinnedChats.length > 0 && (
             <div className="history-group">
               <div className="history-heading-row"><div className="history-heading">PINNED</div></div>
@@ -2444,6 +2540,32 @@ function App() {
                               {item.isError && <AlertCircle size={17} style={{ flexShrink: 0, marginTop: 3 }} />}
                               <span>{item.isError ? item.text : renderFormattedText(parsed.cleanText)}</span>
                             </div>
+                            {isBot && Array.isArray(item.placedOrders) && item.placedOrders.length > 0 && (
+                              <div className="chat-order-cards">
+                                {item.placedOrders.map((ord, oi) => (
+                                  <div key={oi} className="chat-order-card">
+                                    <div>
+                                      <div className="chat-order-title">
+                                        ✅ Order Placed · {ord.invoiceNumber || ord.orderCode}
+                                      </div>
+                                      <div className="chat-order-sub">
+                                        {(ord.items || []).map(l => `${l.qty}× ${l.name}`).join(', ')} · <strong>₹{Number(ord.total).toFixed(2)}</strong>
+                                      </div>
+                                    </div>
+                                    <div className="row-btn-group">
+                                      <button
+                                        type="button"
+                                        className="sf-btn-primary"
+                                        style={{ height: 32, fontSize: 11.5, padding: '0 12px' }}
+                                        onClick={() => setChatBillOrder(ord)}
+                                      >
+                                        <ReceiptText size={13} /> View / Print Bill
+                                      </button>
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
                             {isBot && (
                               <>
                                 <div className="msg-actions">
@@ -2635,6 +2757,18 @@ function App() {
                 <p className="footer-note">Grovia can make mistakes. Check important nutrition and pricing info.</p>
               </div>
             </>
+          ) : activeView === 'Products' ? (
+            <ProductsView
+              products={products}
+              loadingProducts={loadingProducts}
+              onRefreshProducts={refreshProducts}
+              cart={cart}
+              onAddToCart={addToCart}
+              onUpdateQty={updateCartQty}
+              onGoToKiosk={() => handleNavClick('Order Kiosk')}
+              onAskGrovia={prompt => { handleNavClick('Chat'); sendMessage(prompt) }}
+              showToast={showToast}
+            />
           ) : activeView === 'Order Kiosk' ? (
             <KioskView
               apiBase={API_BASE}
@@ -2823,6 +2957,15 @@ function App() {
             <div className="modal-actions"><button type="button" className="btn-ghost" onClick={() => setProjectModal(null)}>Cancel</button><button type="submit" className="btn-primary">Create</button></div>
           </form>
         </div>
+      )}
+
+      {chatBillOrder && (
+        <BillModal
+          order={chatBillOrder}
+          isFreshOrder
+          onClose={() => setChatBillOrder(null)}
+          onNewOrder={() => setChatBillOrder(null)}
+        />
       )}
 
       {toast && <div className="toast-pill">{toast}</div>}

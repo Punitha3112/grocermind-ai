@@ -529,6 +529,60 @@ const GROVIA_TOOLS = [
                 }
             }
         }
+    },
+    {
+        type: "function",
+        function: {
+            name: "add_to_kiosk_cart",
+            description: "Add available products from the live Neon store catalog directly into the user's Kiosk shopping Bag so the bag count updates live. Use when user says 'add to cart', 'add to bag', or 'add to my list' for store products.",
+            parameters: {
+                type: "object",
+                properties: {
+                    items: {
+                        type: "array",
+                        items: {
+                            type: "object",
+                            properties: {
+                                name: { type: "string", description: "Product name or keyword from store catalog" },
+                                qty: { type: ["number", "null"], description: "Quantity (default 1)" }
+                            },
+                            required: ["name"]
+                        }
+                    }
+                },
+                required: ["items"]
+            }
+        }
+    },
+    {
+        type: "function",
+        function: {
+            name: "place_store_order",
+            description: "REAL checkout tool: Places an actual order in Neon Postgres, creates a bill/invoice (INV-2026-XXXX), deducts product stock, updates budget spent, and marks items in shopping list. Use whenever the user says 'order', 'buy', 'purchase', 'checkout', 'book', or 'place order' for store products!",
+            parameters: {
+                type: "object",
+                properties: {
+                    items: {
+                        type: "array",
+                        items: {
+                            type: "object",
+                            properties: {
+                                name: { type: "string", description: "Product name or keyword from live Neon store catalog" },
+                                qty: { type: ["number", "null"], description: "Quantity to order (default 1)" }
+                            },
+                            required: ["name"]
+                        }
+                    },
+                    customerName: { type: ["string", "null"], description: "Optional customer name (default 'Walk-in Guest')" },
+                    customerPhone: { type: ["string", "null"] },
+                    orderType: { type: ["string", "null"], enum: ["Pickup", "Delivery", "In-Store", null] },
+                    paymentMethod: { type: ["string", "null"], enum: ["UPI", "Card", "Cash", null] },
+                    couponCode: { type: ["string", "null"], description: "Optional promo code like FRESH10 or SAVE50" },
+                    notes: { type: ["string", "null"] }
+                },
+                required: ["items"]
+            }
+        }
     }
 ];
 
@@ -548,7 +602,13 @@ function stripNullArgs(value) {
     return value;
 }
 
-async function executeTool(name, rawArgs = {}) {
+async function findBestCatalogProduct(query) {
+    const matches = await listProducts({ search: query, availableOnly: false });
+    if (matches.length > 0) return matches[0];
+    return null;
+}
+
+async function executeTool(name, rawArgs = {}, sideEffects = null) {
     const args = stripNullArgs(rawArgs);
     try {
         switch (name) {
@@ -761,6 +821,150 @@ async function executeTool(name, rawArgs = {}) {
                 return { ok: true, count: orders.length, totalSpent, orders };
             }
 
+            case "add_to_kiosk_cart": {
+                const requested = Array.isArray(args.items) ? args.items : [];
+                const added = [];
+                const missing = [];
+
+                for (const req of requested) {
+                    const qName = String(req?.name || "").trim();
+                    const qty = Math.max(1, Math.floor(Number(req?.qty) || 1));
+                    if (!qName) continue;
+                    const prod = await findBestCatalogProduct(qName);
+                    if (!prod || !prod.isAvailable || prod.stock <= 0) {
+                        missing.push(qName);
+                        continue;
+                    }
+                    const safeQty = Math.min(qty, prod.stock);
+                    added.push({ product: prod, qty: safeQty });
+                    if (sideEffects?.cartAdditions) {
+                        sideEffects.cartAdditions.push({ product: prod, qty: safeQty });
+                    }
+                    // Also keep shopping list in sync
+                    const existing = memory.shoppingList.find(i => normName(i.name) === normName(prod.name));
+                    if (existing) {
+                        existing.qty = safeQty;
+                        existing.estPrice = Math.round(prod.price * safeQty * 100) / 100;
+                    } else {
+                        memory.shoppingList.push({
+                            name: prod.name,
+                            qty: safeQty,
+                            unit: prod.unit,
+                            category: prod.category,
+                            estPrice: Math.round(prod.price * safeQty * 100) / 100,
+                            checked: false
+                        });
+                    }
+                }
+                if (added.length > 0) saveMemory();
+                return {
+                    ok: added.length > 0,
+                    added: added.map(a => ({ name: a.product.name, qty: a.qty, unit: a.product.unit, unitPrice: a.product.price, lineTotal: Math.round(a.product.price * a.qty * 100) / 100 })),
+                    missing
+                };
+            }
+
+            case "place_store_order": {
+                const requested = Array.isArray(args.items) ? args.items : [];
+                if (requested.length === 0) {
+                    return { ok: false, error: "No items specified to order." };
+                }
+
+                const resolvedByProduct = new Map();
+                const missing = [];
+                const outOfStock = [];
+
+                for (const req of requested) {
+                    const qName = String(req?.name || "").trim();
+                    const qty = Math.max(1, Math.floor(Number(req?.qty) || 1));
+                    if (!qName) continue;
+                    const prod = await findBestCatalogProduct(qName);
+                    if (!prod) {
+                        missing.push(qName);
+                        continue;
+                    }
+                    if (!prod.isAvailable || prod.stock <= 0) {
+                        outOfStock.push(prod.name);
+                        continue;
+                    }
+                    const prev = resolvedByProduct.get(prod.id) || { product: prod, qty: 0 };
+                    prev.qty = Math.min(prod.stock, prev.qty + qty);
+                    resolvedByProduct.set(prod.id, prev);
+                }
+
+                if (resolvedByProduct.size === 0) {
+                    return {
+                        ok: false,
+                        error: "Could not find any available matching products in the store catalog.",
+                        missing,
+                        outOfStock
+                    };
+                }
+
+                const orderItems = Array.from(resolvedByProduct.values()).map(entry => ({
+                    productId: entry.product.id,
+                    qty: entry.qty
+                }));
+
+                const order = await createOrder({
+                    customerName: args.customerName || "Chat Customer",
+                    customerPhone: args.customerPhone || "",
+                    orderType: args.orderType || "Pickup",
+                    paymentMethod: args.paymentMethod || "UPI",
+                    couponCode: args.couponCode || "",
+                    notes: args.notes || "Ordered via Grovia AI Chat",
+                    items: orderItems
+                });
+
+                // Mirror spend, note & checked shopping list into Grovia memory
+                memory.budget.spent = Math.round(((memory.budget.spent || 0) + order.total) * 100) / 100;
+                const orderNote = `Ordered ${order.orderCode} (${order.invoiceNumber}, ₹${order.total}) via Grovia Chat`;
+                memory.preferences.notes = [...(memory.preferences.notes || []).slice(-14), orderNote];
+
+                for (const line of order.items || []) {
+                    const existing = memory.shoppingList.find(i => normName(i.name) === normName(line.name));
+                    if (existing) {
+                        existing.qty = line.qty;
+                        existing.estPrice = line.lineTotal;
+                        existing.checked = true;
+                    } else {
+                        memory.shoppingList.push({
+                            name: line.name,
+                            qty: line.qty,
+                            unit: line.unit,
+                            category: line.category,
+                            estPrice: line.lineTotal,
+                            checked: true
+                        });
+                    }
+                }
+                saveMemory();
+
+                if (sideEffects?.placedOrders) {
+                    sideEffects.placedOrders.push(order);
+                }
+
+                return {
+                    ok: true,
+                    order: {
+                        id: order.id,
+                        orderCode: order.orderCode,
+                        invoiceNumber: order.invoiceNumber,
+                        customerName: order.customerName,
+                        orderType: order.orderType,
+                        paymentMethod: order.paymentMethod,
+                        couponCode: order.couponCode,
+                        discountAmount: order.discountAmount,
+                        subtotal: order.subtotal,
+                        total: order.total,
+                        status: order.status,
+                        items: order.items
+                    },
+                    missing,
+                    outOfStock
+                };
+            }
+
             default:
                 return { ok: false, error: `Unknown tool: ${name}` };
         }
@@ -875,7 +1079,10 @@ REAL TOOLS & HONESTY:
   5. save_user_preference (remember family size, diet, allergies, preferred stores, notes)
   6. search_store_catalog (LIVE GrocerMind kiosk products & real ₹ prices from Neon!)
   7. get_order_history (real past Kiosk orders & totals from Neon!)
-- Call tools whenever the user asks to add/remove/save/track/update/clear/check their list, pantry, budget, preferences, store prices, or past orders — OR whenever you need exact ₹ totals.
+  8. add_to_kiosk_cart (add live store products straight to the Kiosk Bag & shopping list!)
+  9. place_store_order (PLACES A REAL ORDER in Neon Postgres, creates invoice INV-2026-XXXX, deducts stock, updates budget & shopping list!)
+- Whenever the user asks to **order**, **buy**, **purchase**, **book**, or **place order** for store items (e.g. "order 2 kg rice", "buy milk and paneer", "place order"), ALWAYS call **place_store_order** right away — no need to ask twice unless an item is missing from the catalog! Then confirm the **order code**, **invoice number**, **items**, and **final total in ₹** (no GST — our store has zero GST).
+- Whenever the user asks to **"add to list"** or **"add to cart/bag"** for items available in the store catalog, call **manage_shopping_list** (action: "add") AND **add_to_kiosk_cart** so BOTH the shopping list AND the live Kiosk Bag update automatically!
 - If the user asks about ANY product, price, promo badge, or combo in our store, ALWAYS check the LIVE GrocerMind Kiosk Catalog above and call search_store_catalog (and calculate_grocery_total for multi-unit math). If an item is not found, politely say you couldn't find it in the store catalog and ask if they meant a similar item — NEVER use the off-topic disclaimer for grocery questions.
 - NEVER claim you saved, updated, removed, or calculated anything unless the tool actually succeeded in this turn.
 - NEVER invent live market prices — label prices clearly as estimates.
@@ -982,6 +1189,7 @@ async function runGroceryAgent({ userText, validHistory, selectedMode, selectedL
     ];
 
     const toolsUsed = [];
+    const sideEffects = { placedOrders: [], cartAdditions: [] };
 
     for (let step = 0; step < MAX_TOOL_STEPS; step++) {
         let response;
@@ -1003,7 +1211,7 @@ async function runGroceryAgent({ userText, validHistory, selectedMode, selectedL
                     const fnName = parsedFail?.name;
                     const safeArgs = stripNullArgs(parsedFail?.arguments || {});
                     console.warn(`  [recover] Executing failed_generation tool -> ${fnName}(${JSON.stringify(safeArgs)})`);
-                    const result = await executeTool(fnName, safeArgs);
+                    const result = await executeTool(fnName, safeArgs, sideEffects);
                     if (fnName) toolsUsed.push(fnName);
                     const callId = `recovered_${step}`;
                     messages.push({
@@ -1028,6 +1236,8 @@ async function runGroceryAgent({ userText, validHistory, selectedMode, selectedL
             return {
                 reply: cleanModelText(assistantMsg.content),
                 toolsUsed,
+                placedOrders: sideEffects.placedOrders,
+                cartAdditions: sideEffects.cartAdditions,
                 modelUsed: response.model || SMART_MODEL
             };
         }
@@ -1047,7 +1257,7 @@ async function runGroceryAgent({ userText, validHistory, selectedMode, selectedL
                 parsedArgs = {};
             }
             console.log(`  Tool -> ${fnName}(${JSON.stringify(parsedArgs)})`);
-            const result = await executeTool(fnName, parsedArgs);
+            const result = await executeTool(fnName, parsedArgs, sideEffects);
             if (fnName) toolsUsed.push(fnName);
             messages.push({
                 role: "tool",
@@ -1060,6 +1270,8 @@ async function runGroceryAgent({ userText, validHistory, selectedMode, selectedL
     return {
         reply: "Reached the tool step limit — please try again!",
         toolsUsed,
+        placedOrders: sideEffects.placedOrders,
+        cartAdditions: sideEffects.cartAdditions,
         modelUsed: SMART_MODEL
     };
 }
@@ -1471,6 +1683,8 @@ app.post(["/chat", "/api/chat"], async (req, res) => {
             topic: "GROCERY",
             reply: agentResult.reply,
             toolsUsed: agentResult.toolsUsed,
+            placedOrders: agentResult.placedOrders || [],
+            cartAdditions: agentResult.cartAdditions || [],
             modelUsed: agentResult.modelUsed,
             memorySummary: getMemorySummary()
         });
