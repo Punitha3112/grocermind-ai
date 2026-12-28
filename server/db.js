@@ -1044,6 +1044,86 @@ export async function deleteProductsBulk(ids = []) {
     return rows.length;
 }
 
+export async function applyBulkDiscount({ ids = [], category = "", applyAll = false, percent = 0 } = {}) {
+    const sql = getSql();
+    if (!sql) throw new Error("Database not configured.");
+
+    const pct = Number(percent);
+    if (!Number.isFinite(pct) || pct < 0 || pct > 90) {
+        throw new Error("Discount percentage must be between 0 and 90.");
+    }
+
+    const cleanIds = Array.isArray(ids)
+        ? ids.map(n => Number(n)).filter(n => Number.isInteger(n) && n > 0)
+        : [];
+    const cleanCategory = String(category || "").trim();
+
+    if (!applyAll && cleanIds.length === 0 && (!cleanCategory || cleanCategory === "All")) {
+        throw new Error("Select products, choose a category, or enable Apply to All Products.");
+    }
+
+    const factor = 1 - pct / 100;
+
+    let rows;
+    if (pct === 0) {
+        if (cleanIds.length > 0) {
+            rows = await sql`
+                UPDATE products
+                SET price = CASE WHEN original_price IS NOT NULL AND original_price > price THEN original_price ELSE price END,
+                    original_price = NULL,
+                    updated_at = NOW()
+                WHERE id = ANY(${cleanIds}::int[])
+                RETURNING id
+            `;
+        } else if (cleanCategory && cleanCategory !== "All") {
+            rows = await sql`
+                UPDATE products
+                SET price = CASE WHEN original_price IS NOT NULL AND original_price > price THEN original_price ELSE price END,
+                    original_price = NULL,
+                    updated_at = NOW()
+                WHERE category = ${cleanCategory}
+                RETURNING id
+            `;
+        } else {
+            rows = await sql`
+                UPDATE products
+                SET price = CASE WHEN original_price IS NOT NULL AND original_price > price THEN original_price ELSE price END,
+                    original_price = NULL,
+                    updated_at = NOW()
+                RETURNING id
+            `;
+        }
+    } else if (cleanIds.length > 0) {
+        rows = await sql`
+            UPDATE products
+            SET original_price = GREATEST(COALESCE(original_price, price), price),
+                price = GREATEST(1, ROUND(GREATEST(COALESCE(original_price, price), price) * ${factor})),
+                updated_at = NOW()
+            WHERE id = ANY(${cleanIds}::int[])
+            RETURNING id
+        `;
+    } else if (cleanCategory && cleanCategory !== "All") {
+        rows = await sql`
+            UPDATE products
+            SET original_price = GREATEST(COALESCE(original_price, price), price),
+                price = GREATEST(1, ROUND(GREATEST(COALESCE(original_price, price), price) * ${factor})),
+                updated_at = NOW()
+            WHERE category = ${cleanCategory}
+            RETURNING id
+        `;
+    } else {
+        rows = await sql`
+            UPDATE products
+            SET original_price = GREATEST(COALESCE(original_price, price), price),
+                price = GREATEST(1, ROUND(GREATEST(COALESCE(original_price, price), price) * ${factor})),
+                updated_at = NOW()
+            RETURNING id
+        `;
+    }
+
+    return { updatedCount: rows.length, percent: pct };
+}
+
 // ============================================
 // COUPONS CRUD & SERVER-SIDE VALIDATION
 // ============================================

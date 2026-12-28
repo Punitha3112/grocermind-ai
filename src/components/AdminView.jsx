@@ -3,9 +3,10 @@ import {
   ShieldCheck, Lock, Eye, EyeOff, Plus, Pencil, Trash2,
   Package, ReceiptText, Wallet, AlertTriangle, LogOut,
   Search, X, RefreshCw, KeyRound, MessageSquare, Check,
-  Tag, Download, Printer, ChevronDown, ChevronUp
+  Tag, Download, Printer, ChevronDown, ChevronUp, Percent
 } from 'lucide-react'
 import BillModal from './BillModal'
+import { getDiscountInfo } from '../utils/discounts'
 
 const CATEGORIES = [
   'Combo Meals',
@@ -101,6 +102,10 @@ export default function AdminView({
   const [selectedIds, setSelectedIds] = useState([])
   const [inlineEdit, setInlineEdit] = useState(null) // { id, price, stock }
   const [billOrder, setBillOrder] = useState(null)
+  const [showBulkDiscount, setShowBulkDiscount] = useState(false)
+  const [bulkPct, setBulkPct] = useState('10')
+  const [bulkScope, setBulkScope] = useState('all') // 'all' | 'category' | 'selected'
+  const [applyingDiscount, setApplyingDiscount] = useState(false)
 
   // Coupon form
   const [couponForm, setCouponForm] = useState({
@@ -240,6 +245,90 @@ export default function AdminView({
     } catch (err) {
       showToast(err.message)
     }
+  }
+
+  async function handleApplyBulkDiscount(percentOverride, scopeOverride) {
+    const pct = Number(percentOverride !== undefined ? percentOverride : bulkPct)
+    if (!Number.isFinite(pct) || pct < 0 || pct > 90) {
+      showToast('Enter a valid discount between 0% and 90%.')
+      return
+    }
+    const scope = scopeOverride || bulkScope
+    if (scope === 'selected' && selectedIds.length === 0) {
+      showToast('Select at least one product first.')
+      return
+    }
+    if (scope === 'category' && catFilter === 'All') {
+      showToast('Pick a specific category in the filter dropdown first.')
+      return
+    }
+    const label = scope === 'selected'
+      ? `${selectedIds.length} selected product(s)`
+      : scope === 'category'
+        ? `all "${catFilter}" products`
+        : `ALL ${products.length} products`
+    const confirmMsg = pct === 0
+      ? `Remove discounts and restore MRP for ${label}?`
+      : `Apply ${pct}% OFF (calculated from MRP) to ${label}?`
+    if (!window.confirm(confirmMsg)) return
+
+    setApplyingDiscount(true)
+    try {
+      const res = await fetch(`${apiBase}/api/admin/products/bulk-discount`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          percent: pct,
+          applyAll: scope === 'all',
+          category: scope === 'category' ? catFilter : '',
+          ids: scope === 'selected' ? selectedIds : []
+        })
+      })
+      const data = await res.json()
+      if (res.status === 401) { logout(); return }
+      if (!res.ok) throw new Error(data.error || 'Could not update discounts')
+      showToast(
+        pct === 0
+          ? `Restored MRP for ${data.updatedCount} product(s)`
+          : `Applied ${pct}% OFF to ${data.updatedCount} product(s) in Neon!`
+      )
+      await Promise.all([onProductsChanged?.(), loadDashboard(token)])
+    } catch (err) {
+      showToast(err.message)
+    } finally {
+      setApplyingDiscount(false)
+    }
+  }
+
+  function handleFormDiscountChange(rawPct) {
+    if (rawPct === '') {
+      setForm(p => ({ ...p, originalPrice: '' }))
+      return
+    }
+    const pct = Math.max(0, Math.min(90, Number(rawPct)))
+    if (!Number.isFinite(pct)) return
+    setForm(p => {
+      const curPrice = Number(p.price) || 0
+      const curMrp = p.originalPrice !== '' ? Number(p.originalPrice) || 0 : 0
+      if (pct === 0) {
+        return {
+          ...p,
+          price: curMrp > curPrice ? String(curMrp) : p.price,
+          originalPrice: ''
+        }
+      }
+      const baseMrp = Math.max(curMrp, curPrice)
+      if (baseMrp <= 0) return p
+      const nextPrice = Math.max(1, Math.round(baseMrp * (1 - pct / 100)))
+      return {
+        ...p,
+        originalPrice: String(baseMrp),
+        price: String(nextPrice)
+      }
+    })
   }
 
   async function saveInlineEdit(productId) {
@@ -794,6 +883,19 @@ export default function AdminView({
               <button
                 type="button"
                 className="sf-btn-secondary"
+                style={showBulkDiscount ? { borderColor: 'var(--gold)', color: 'var(--gold)' } : undefined}
+                onClick={() => {
+                  setShowBulkDiscount(p => !p)
+                  if (selectedIds.length > 0) setBulkScope('selected')
+                  else if (catFilter !== 'All') setBulkScope('category')
+                  else setBulkScope('all')
+                }}
+              >
+                <Percent size={14} /> Discounts
+              </button>
+              <button
+                type="button"
+                className="sf-btn-secondary"
                 onClick={exportCatalogCsv}
               >
                 <Download size={14} /> CSV
@@ -819,10 +921,92 @@ export default function AdminView({
               </div>
             )}
 
+            {showBulkDiscount && (
+              <div className="bulk-discount-panel">
+                <div className="bulk-disc-top">
+                  <div>
+                    <div style={{ fontFamily: "'Space Grotesk', sans-serif", fontWeight: 700, fontSize: 13.5, color: 'var(--gold)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <Percent size={15} /> Storewide &amp; Bulk Product Discounts
+                    </div>
+                    <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 2 }}>
+                      Calculated safely from each item&apos;s true MRP in Neon Postgres (never double-discounts).
+                    </div>
+                  </div>
+                  <button type="button" className="mini-icon-btn" onClick={() => setShowBulkDiscount(false)} aria-label="Close discounts panel">
+                    <X size={15} />
+                  </button>
+                </div>
+
+                <div className="bulk-disc-controls">
+                  <select className="sf-select" value={bulkScope} onChange={e => setBulkScope(e.target.value)} style={{ minWidth: 190 }}>
+                    <option value="all">All Products ({products.length})</option>
+                    <option value="category" disabled={catFilter === 'All'}>
+                      {catFilter === 'All' ? 'Pick category above first' : `Category: ${catFilter}`}
+                    </option>
+                    <option value="selected" disabled={selectedIds.length === 0}>
+                      Selected Products ({selectedIds.length})
+                    </option>
+                  </select>
+
+                  <div className="disc-quick-row">
+                    {[5, 10, 15, 20, 25].map(pct => (
+                      <button
+                        key={pct}
+                        type="button"
+                        className={`disc-quick-btn ${Number(bulkPct) === pct ? 'active' : ''}`}
+                        onClick={() => setBulkPct(String(pct))}
+                      >
+                        {pct}%
+                      </button>
+                    ))}
+                  </div>
+
+                  <input
+                    className="sf-input"
+                    type="number"
+                    min="0"
+                    max="90"
+                    value={bulkPct}
+                    onChange={e => setBulkPct(e.target.value)}
+                    placeholder="%"
+                    style={{ width: 78, height: 34, textAlign: 'center' }}
+                  />
+
+                  <button
+                    type="button"
+                    className="sf-btn-primary"
+                    style={{ height: 34, fontSize: 12 }}
+                    disabled={applyingDiscount}
+                    onClick={() => handleApplyBulkDiscount()}
+                  >
+                    {applyingDiscount ? 'Applying…' : `Apply ${bulkPct || 0}% OFF`}
+                  </button>
+
+                  <button
+                    type="button"
+                    className="sf-btn-secondary"
+                    style={{ height: 34, fontSize: 12 }}
+                    disabled={applyingDiscount}
+                    onClick={() => handleApplyBulkDiscount(0)}
+                  >
+                    Restore MRP (0%)
+                  </button>
+                </div>
+              </div>
+            )}
+
             {selectedIds.length > 0 && (
               <div className="bulk-bar">
                 <span>{selectedIds.length} product(s) selected</span>
                 <div className="row-btn-group">
+                  <button
+                    type="button"
+                    className="sf-btn-secondary"
+                    style={{ height: 32, fontSize: 11.5 }}
+                    onClick={() => { setBulkScope('selected'); setShowBulkDiscount(true) }}
+                  >
+                    <Percent size={13} /> Set Discount
+                  </button>
                   <button type="button" className="btn-ghost" onClick={() => setSelectedIds([])}>Clear</button>
                   <button type="button" className="sf-btn-danger" onClick={handleBulkDelete}>
                     <Trash2 size={14} /> Delete Selected
@@ -907,11 +1091,18 @@ export default function AdminView({
                                 <div style={{ fontFamily: "'Space Grotesk', sans-serif", fontWeight: 700, fontSize: 15 }}>
                                   ₹{product.price.toFixed(2)}
                                 </div>
-                                {product.originalPrice && product.originalPrice > product.price && (
-                                  <div style={{ fontSize: 11, color: 'var(--muted)', textDecoration: 'line-through' }}>
-                                    MRP ₹{product.originalPrice.toFixed(2)}
-                                  </div>
-                                )}
+                                {(() => {
+                                  const d = getDiscountInfo(product)
+                                  if (!d.hasDiscount) return null
+                                  return (
+                                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5, marginTop: 2 }}>
+                                      <span style={{ fontSize: 11, color: 'var(--muted)', textDecoration: 'line-through' }}>
+                                        MRP ₹{d.mrp.toFixed(0)}
+                                      </span>
+                                      <span className="admin-disc-pill">{d.percent}% OFF</span>
+                                    </div>
+                                  )
+                                })()}
                               </div>
                             )}
                           </td>
@@ -1373,7 +1564,7 @@ export default function AdminView({
                   </div>
                 </div>
 
-                <div className="form-2col">
+                <div className="form-3col">
                   <div className="sf-field">
                     <label>Selling Price (₹) *</label>
                     <input
@@ -1388,7 +1579,7 @@ export default function AdminView({
                     />
                   </div>
                   <div className="sf-field">
-                    <label>MRP / Original Price (₹)</label>
+                    <label>MRP / Original (₹)</label>
                     <input
                       className="sf-input"
                       type="number"
@@ -1397,6 +1588,18 @@ export default function AdminView({
                       value={form.originalPrice}
                       onChange={e => setForm(p => ({ ...p, originalPrice: e.target.value }))}
                       placeholder="Optional"
+                    />
+                  </div>
+                  <div className="sf-field">
+                    <label>Discount (%)</label>
+                    <input
+                      className="sf-input"
+                      type="number"
+                      min="0"
+                      max="90"
+                      value={previewDiscount > 0 ? String(previewDiscount) : ''}
+                      onChange={e => handleFormDiscountChange(e.target.value)}
+                      placeholder="0–90%"
                     />
                   </div>
                 </div>

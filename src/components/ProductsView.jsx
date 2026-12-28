@@ -1,7 +1,8 @@
 import { useState, useMemo } from 'react'
 import {
-  Search, Plus, Minus, ShoppingBag, Package, RefreshCw, X, ArrowRight, Sparkles
+  Search, Plus, Minus, ShoppingBag, Package, RefreshCw, X, ArrowRight, Sparkles, Tag, Percent
 } from 'lucide-react'
+import { getDiscountInfo } from '../utils/discounts'
 
 function getVisualClass(category) {
   const c = String(category || '').toLowerCase()
@@ -28,6 +29,8 @@ export default function ProductsView({
   const [search, setSearch] = useState('')
   const [category, setCategory] = useState('All')
   const [onlyInStock, setOnlyInStock] = useState(false)
+  const [onlyDiscounted, setOnlyDiscounted] = useState(false)
+  const [sortBy, setSortBy] = useState('featured')
 
   const categories = useMemo(() => {
     const counts = new Map()
@@ -51,17 +54,40 @@ export default function ProductsView({
     [products]
   )
 
+  const discountStats = useMemo(() => {
+    let count = 0
+    let maxPct = 0
+    let totalSavings = 0
+    for (const p of products) {
+      const info = getDiscountInfo(p)
+      if (info.hasDiscount) {
+        count++
+        if (info.percent > maxPct) maxPct = info.percent
+        totalSavings += info.savings
+      }
+    }
+    return { count, maxPct, totalSavings: Math.round(totalSavings) }
+  }, [products])
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
-    return products.filter(p => {
+    const list = products.filter(p => {
       if (category !== 'All' && p.category !== category) return false
       if (onlyInStock && (!p.isAvailable || p.stock <= 0)) return false
+      if (onlyDiscounted && !getDiscountInfo(p).hasDiscount) return false
       if (q) {
         return `${p.name} ${p.category} ${p.description} ${p.badge}`.toLowerCase().includes(q)
       }
       return true
     })
-  }, [products, category, onlyInStock, search])
+    return [...list].sort((a, b) => {
+      if (sortBy === 'discount-desc') return getDiscountInfo(b).percent - getDiscountInfo(a).percent || getDiscountInfo(b).savings - getDiscountInfo(a).savings
+      if (sortBy === 'price-asc') return a.price - b.price
+      if (sortBy === 'price-desc') return b.price - a.price
+      if (sortBy === 'name') return a.name.localeCompare(b.name)
+      return (b.isFeatured ? 1 : 0) - (a.isFeatured ? 1 : 0)
+    })
+  }, [products, category, onlyInStock, onlyDiscounted, search, sortBy])
 
   const bagCount = useMemo(() => cart.reduce((s, item) => s + (item.qty || 0), 0), [cart])
 
@@ -85,6 +111,28 @@ export default function ProductsView({
           </div>
         </div>
 
+        {discountStats.count > 0 && (
+          <div className="deals-summary-bar">
+            <div className="deals-summary-left">
+              <div className="deals-icon-pill"><Percent size={16} /></div>
+              <div>
+                <div className="deals-title">Discounts &amp; Savings Zone</div>
+                <div className="deals-sub">
+                  <strong>{discountStats.count}</strong> of {products.length} products discounted · Up to <strong>{discountStats.maxPct}% OFF</strong> · Save up to <strong>₹{discountStats.totalSavings}</strong> across catalog
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              className={onlyDiscounted ? 'sf-btn-primary' : 'sf-btn-secondary'}
+              style={{ height: 34, fontSize: 12 }}
+              onClick={() => { setOnlyDiscounted(p => !p); if (!onlyDiscounted) setSortBy('discount-desc') }}
+            >
+              <Tag size={13} /> {onlyDiscounted ? `Showing Deals (${discountStats.count}) ✓` : `View All ${discountStats.count} Deals`}
+            </button>
+          </div>
+        )}
+
         <div className="kiosk-toolbar">
           <div className="sf-search">
             <Search size={16} />
@@ -99,6 +147,21 @@ export default function ProductsView({
               </button>
             )}
           </div>
+          <select className="sf-select" value={sortBy} onChange={e => setSortBy(e.target.value)}>
+            <option value="featured">Sort: Featured</option>
+            <option value="discount-desc">Biggest Discount</option>
+            <option value="price-asc">Price: Low → High</option>
+            <option value="price-desc">Price: High → Low</option>
+            <option value="name">Name: A → Z</option>
+          </select>
+          <button
+            type="button"
+            className="sf-btn-secondary"
+            style={onlyDiscounted ? { borderColor: 'var(--gold)', color: 'var(--gold)' } : undefined}
+            onClick={() => setOnlyDiscounted(p => !p)}
+          >
+            <Tag size={13} /> {onlyDiscounted ? 'Deals Only ✓' : 'Deals Only'}
+          </button>
           <button
             type="button"
             className="sf-btn-secondary"
@@ -140,7 +203,7 @@ export default function ProductsView({
             <Search size={30} style={{ color: 'var(--muted)' }} />
             <h3>No products match</h3>
             <p>Try clearing your search or category filter.</p>
-            <button type="button" className="sf-btn-secondary" onClick={() => { setSearch(''); setCategory('All'); setOnlyInStock(false) }}>
+            <button type="button" className="sf-btn-secondary" onClick={() => { setSearch(''); setCategory('All'); setOnlyInStock(false); setOnlyDiscounted(false); setSortBy('featured') }}>
               Reset Filters
             </button>
           </div>
@@ -150,9 +213,7 @@ export default function ProductsView({
               const inBag = cartMap.get(product.id) || 0
               const out = !product.isAvailable || product.stock <= 0
               const low = !out && product.stock <= 12
-              const discount = product.originalPrice && product.originalPrice > product.price
-                ? Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100)
-                : 0
+              const disc = getDiscountInfo(product)
 
               return (
                 <article key={product.id} className={`product-card ${out ? 'is-out' : ''}`}>
@@ -163,7 +224,7 @@ export default function ProductsView({
                       <span className="product-emoji">{product.emoji || '🛒'}</span>
                     )}
                     {product.badge && <span className="prod-badge-tl">{product.badge}</span>}
-                    {discount > 0 && <span className="prod-discount-tr">{discount}% OFF</span>}
+                    {disc.hasDiscount && <span className="prod-discount-tr">{disc.percent}% OFF</span>}
                   </div>
                   <div className="product-body">
                     <div className="prod-meta-row">
@@ -176,8 +237,11 @@ export default function ProductsView({
                     <p className="product-desc">{product.description || `Fresh ${product.category.toLowerCase()} item`}</p>
                     <div className="product-footer">
                       <div className="price-stack">
-                        {product.originalPrice && product.originalPrice > product.price && (
-                          <span className="price-mrp">₹{product.originalPrice.toFixed(0)}</span>
+                        {disc.hasDiscount && (
+                          <span className="price-mrp-row">
+                            <span className="price-mrp">₹{disc.mrp.toFixed(0)}</span>
+                            <span className="prod-save-pill">Save ₹{disc.savings.toFixed(0)}</span>
+                          </span>
                         )}
                         <span className="price-now">
                           ₹{product.price.toFixed(0)}

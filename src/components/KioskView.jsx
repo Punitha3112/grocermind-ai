@@ -6,6 +6,7 @@ import {
 } from 'lucide-react'
 import BillModal from './BillModal'
 import PaymentQrModal from './PaymentQrModal'
+import { getDiscountInfo, getCartMrpSavings } from '../utils/discounts'
 
 const FESTIVAL_REGEX = /fest|diwali|deepavali|pongal|christmas|xmas|new\s*year|holi|eid|onam|navratri|ugadi|vishu|sankranti|holiday|special|season|mega|celebrat|bonanza/i
 
@@ -48,6 +49,7 @@ export default function KioskView({
   const [category, setCategory] = useState('All')
   const [sortBy, setSortBy] = useState('featured')
   const [onlyInStock, setOnlyInStock] = useState(false)
+  const [onlyDiscounted, setOnlyDiscounted] = useState(false)
   const [orderType, setOrderType] = useState('Pickup')
   const [paymentMethod, setPaymentMethod] = useState('UPI')
   const [customerName, setCustomerName] = useState('')
@@ -115,6 +117,7 @@ export default function KioskView({
     const list = products.filter(p => {
       if (category !== 'All' && p.category !== category) return false
       if (onlyInStock && (!p.isAvailable || p.stock <= 0)) return false
+      if (onlyDiscounted && !getDiscountInfo(p).hasDiscount) return false
       if (q) {
         const hay = `${p.name} ${p.category} ${p.description} ${p.badge}`.toLowerCase()
         if (!hay.includes(q)) return false
@@ -123,12 +126,16 @@ export default function KioskView({
     })
 
     return [...list].sort((a, b) => {
+      if (sortBy === 'discount-desc') return getDiscountInfo(b).percent - getDiscountInfo(a).percent || getDiscountInfo(b).savings - getDiscountInfo(a).savings
       if (sortBy === 'price-asc') return a.price - b.price
       if (sortBy === 'price-desc') return b.price - a.price
       if (sortBy === 'name') return a.name.localeCompare(b.name)
       return (b.isFeatured ? 1 : 0) - (a.isFeatured ? 1 : 0)
     })
-  }, [products, category, onlyInStock, search, sortBy])
+  }, [products, category, onlyInStock, onlyDiscounted, search, sortBy])
+
+  const mrpSavings = useMemo(() => getCartMrpSavings(cart), [cart])
+  const discountedCount = useMemo(() => products.filter(p => getDiscountInfo(p).hasDiscount).length, [products])
 
   const subtotal = useMemo(
     () => Math.round(cart.reduce((s, item) => s + item.product.price * item.qty, 0) * 100) / 100,
@@ -407,10 +414,20 @@ export default function KioskView({
 
               <select className="sf-select" value={sortBy} onChange={e => setSortBy(e.target.value)}>
                 <option value="featured">Sort: Featured</option>
+                <option value="discount-desc">Biggest Discount</option>
                 <option value="price-asc">Price: Low → High</option>
                 <option value="price-desc">Price: High → Low</option>
                 <option value="name">Name: A → Z</option>
               </select>
+
+              <button
+                type="button"
+                className={`sf-btn-secondary ${onlyDiscounted ? 'active' : ''}`}
+                style={onlyDiscounted ? { borderColor: 'var(--gold)', color: 'var(--gold)' } : undefined}
+                onClick={() => setOnlyDiscounted(p => !p)}
+              >
+                <Tag size={13} /> {onlyDiscounted ? `Deals (${discountedCount}) ✓` : `Deals (${discountedCount})`}
+              </button>
 
               <button
                 type="button"
@@ -453,7 +470,7 @@ export default function KioskView({
                 <Search size={30} style={{ color: 'var(--muted)' }} />
                 <h3>No matching products</h3>
                 <p>Try clearing filters or add new items from the Admin console.</p>
-                <button type="button" className="sf-btn-secondary" onClick={() => { setSearch(''); setCategory('All'); setOnlyInStock(false) }}>
+                <button type="button" className="sf-btn-secondary" onClick={() => { setSearch(''); setCategory('All'); setOnlyInStock(false); setOnlyDiscounted(false); setSortBy('featured') }}>
                   Reset Filters
                 </button>
               </div>
@@ -463,9 +480,7 @@ export default function KioskView({
                   const inCartQty = cartMap.get(product.id) || 0
                   const out = !product.isAvailable || product.stock <= 0
                   const low = !out && product.stock <= 12
-                  const discount = product.originalPrice && product.originalPrice > product.price
-                    ? Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100)
-                    : 0
+                  const disc = getDiscountInfo(product)
 
                   return (
                     <article key={product.id} className={`product-card ${out ? 'is-out' : ''}`}>
@@ -476,7 +491,7 @@ export default function KioskView({
                           <span className="product-emoji">{product.emoji || '🛒'}</span>
                         )}
                         {product.badge && <span className="prod-badge-tl">{product.badge}</span>}
-                        {discount > 0 && <span className="prod-discount-tr">{discount}% OFF</span>}
+                        {disc.hasDiscount && <span className="prod-discount-tr">{disc.percent}% OFF</span>}
                       </div>
 
                       <div className="product-body">
@@ -492,8 +507,11 @@ export default function KioskView({
 
                         <div className="product-footer">
                           <div className="price-stack">
-                            {product.originalPrice && product.originalPrice > product.price && (
-                              <span className="price-mrp">₹{product.originalPrice.toFixed(0)}</span>
+                            {disc.hasDiscount && (
+                              <span className="price-mrp-row">
+                                <span className="price-mrp">₹{disc.mrp.toFixed(0)}</span>
+                                <span className="prod-save-pill">Save ₹{disc.savings.toFixed(0)}</span>
+                              </span>
                             )}
                             <span className="price-now">
                               ₹{product.price.toFixed(0)}
@@ -681,10 +699,16 @@ export default function KioskView({
             </div>
 
             <div className="bill-lines">
+              {mrpSavings > 0 && (
+                <div className="bill-row disc">
+                  <span>MRP Savings</span>
+                  <span>− ₹{mrpSavings.toFixed(2)}</span>
+                </div>
+              )}
               <div className="bill-row"><span>Subtotal</span><span>₹{subtotal.toFixed(2)}</span></div>
               {discountAmount > 0 && (
                 <div className="bill-row disc">
-                  <span>Discount ({appliedCoupon?.code})</span>
+                  <span>Coupon ({appliedCoupon?.code})</span>
                   <span>− ₹{discountAmount.toFixed(2)}</span>
                 </div>
               )}

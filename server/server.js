@@ -18,6 +18,7 @@ import {
     updateProduct,
     deleteProduct,
     deleteProductsBulk,
+    applyBulkDiscount,
     listCoupons,
     calculateCouponDiscount,
     createCoupon,
@@ -1588,6 +1589,17 @@ app.post(["/admin/products/bulk-delete", "/api/admin/products/bulk-delete"], req
     } catch (err) {
         console.error("POST /admin/products/bulk-delete error:", err);
         res.status(400).json({ ok: false, error: err.message || "Bulk delete failed." });
+    }
+});
+
+app.post(["/admin/products/bulk-discount", "/api/admin/products/bulk-discount"], requireAdmin, async (req, res) => {
+    try {
+        const { ids, category, applyAll, percent } = req.body || {};
+        const result = await applyBulkDiscount({ ids, category, applyAll, percent });
+        res.json({ ok: true, ...result });
+    } catch (err) {
+        console.error("POST /admin/products/bulk-discount error:", err);
+        res.status(400).json({ ok: false, error: err.message || "Bulk discount update failed." });
     }
 });
 

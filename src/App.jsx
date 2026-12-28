@@ -19,6 +19,7 @@ import BillModal from './components/BillModal'
 import PaymentQrModal from './components/PaymentQrModal'
 import AdminView from './components/AdminView'
 import MobilePayView from './components/MobilePayView'
+import { getDiscountInfo, getCartMrpSavings } from './utils/discounts'
 import './styles/storefront.css'
 
 const API_BASE = (import.meta.env.VITE_API_URL || (import.meta.env.DEV ? 'http://localhost:5001' : '')).replace(/\/+$/, '')
@@ -852,6 +853,7 @@ function App() {
     () => Math.round(cart.reduce((s, item) => s + Number(item.product?.price || 0) * (item.qty || 0), 0) * 100) / 100,
     [cart]
   )
+  const cartMrpSavings = useMemo(() => getCartMrpSavings(cart), [cart])
   const suggestions = [
     { icon: ShoppingBasket, tag: 'LIST', title: 'Shopping list', description: 'Organize your weekly essentials smartly', prompt: 'Help me create a weekly grocery shopping list.' },
     { icon: Wallet, tag: 'BUDGET', title: 'Smart budget', description: 'Plan groceries and save every week', prompt: 'Help me plan groceries within a budget of ₹2000.' },
@@ -2376,26 +2378,30 @@ function App() {
                 {availableProducts.length === 0 ? (
                   <div className="history-empty">Loading live products…</div>
                 ) : (
-                  availableProducts.slice(0, 12).map(prod => (
-                    <button
-                      key={prod.id}
-                      type="button"
-                      className="sb-product-row"
-                      onClick={() => {
-                        addToCart(prod)
-                        if (activeView === 'Chat') {
-                          showToast(`Added ${prod.name} (₹${prod.price}) — ready to pay below!`)
-                        } else {
-                          showToast(`Added ${prod.name} (₹${prod.price}) to bag!`)
-                        }
-                      }}
-                      title={`Click to add ${prod.name} (${prod.stock} in stock)`}
-                    >
-                      <span className="sb-prod-emoji">{prod.emoji || '🛒'}</span>
-                      <span className="sb-prod-name">{prod.name}</span>
-                      <span className="sb-prod-price">₹{Number(prod.price).toFixed(0)}</span>
-                    </button>
-                  ))
+                  availableProducts.slice(0, 12).map(prod => {
+                    const pDisc = getDiscountInfo(prod)
+                    return (
+                      <button
+                        key={prod.id}
+                        type="button"
+                        className="sb-product-row"
+                        onClick={() => {
+                          addToCart(prod)
+                          if (activeView === 'Chat') {
+                            showToast(`Added ${prod.name} (₹${prod.price}) — ready to pay below!`)
+                          } else {
+                            showToast(`Added ${prod.name} (₹${prod.price}) to bag!`)
+                          }
+                        }}
+                        title={`Click to add ${prod.name} (${prod.stock} in stock)${pDisc.hasDiscount ? ` · ${pDisc.percent}% OFF` : ''}`}
+                      >
+                        <span className="sb-prod-emoji">{prod.emoji || '🛒'}</span>
+                        <span className="sb-prod-name">{prod.name}</span>
+                        {pDisc.hasDiscount && <span className="sb-prod-disc">-{pDisc.percent}%</span>}
+                        <span className="sb-prod-price">₹{Number(prod.price).toFixed(0)}</span>
+                      </button>
+                    )
+                  })
                 )}
                 {availableProducts.length > 12 && (
                   <button
@@ -2859,6 +2865,9 @@ function App() {
                         <span>Express Checkout</span>
                         <span className="chat-bag-pill">{cartCount} item{cartCount === 1 ? '' : 's'}</span>
                         <strong className="chat-bag-total">₹{cartSubtotal.toFixed(0)}</strong>
+                        {cartMrpSavings > 0 && (
+                          <span className="prod-save-pill">Save ₹{cartMrpSavings.toFixed(0)}</span>
+                        )}
                         <span className="chat-bag-nogst">Zero GST</span>
                       </div>
                       <div className="chat-bag-head-actions">
