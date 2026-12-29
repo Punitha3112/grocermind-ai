@@ -781,7 +781,6 @@ function App() {
     try { return JSON.parse(localStorage.getItem('grovia-kiosk-cart') || '[]') }
     catch { return [] }
   })
-  const [sidebarProductsOpen, setSidebarProductsOpen] = useState(true)
   const [chatPaySession, setChatPaySession] = useState(null)
   const [chatBillOrder, setChatBillOrder] = useState(null)
   const [chatCheckingOut, setChatCheckingOut] = useState('')
@@ -845,8 +844,7 @@ function App() {
   )
   const menuItems = [
     { name: 'Chat', icon: MessageSquare, tag: 'AI' },
-    { name: 'Products', icon: Package, tag: availableProducts.length > 0 ? String(availableProducts.length) : 'NEW' },
-    { name: 'Order Kiosk', icon: Store, tag: 'LIVE' }
+    { name: 'Products', icon: Package, tag: availableProducts.length > 0 ? String(availableProducts.length) : 'NEW' }
   ]
   const cartCount = useMemo(() => cart.reduce((s, item) => s + (item.qty || 0), 0), [cart])
   const cartSubtotal = useMemo(
@@ -2356,64 +2354,45 @@ function App() {
         <div className="sidebar-scroll">
           {/* LIVE AVAILABLE PRODUCTS IN SIDEBAR */}
           <div className="history-group">
-            <button
-              type="button"
-              className="archive-toggle"
-              onClick={() => setSidebarProductsOpen(p => !p)}
-              style={{ justifyContent: 'space-between', paddingRight: 8 }}
-            >
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                {sidebarProductsOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-                PRODUCTS ({availableProducts.length})
-              </span>
-              <span
-                style={{ color: 'var(--green)', fontSize: 10, fontWeight: 700, letterSpacing: 0.4 }}
-                onClick={e => { e.stopPropagation(); handleNavClick('Products') }}
-              >
-                View all
-              </span>
-            </button>
-            {sidebarProductsOpen && (
-              <div className="sb-products-list">
-                {availableProducts.length === 0 ? (
-                  <div className="history-empty">Loading live products…</div>
-                ) : (
-                  availableProducts.slice(0, 12).map(prod => {
-                    const pDisc = getDiscountInfo(prod)
-                    return (
-                      <button
-                        key={prod.id}
-                        type="button"
-                        className="sb-product-row"
-                        onClick={() => {
-                          addToCart(prod)
-                          if (activeView === 'Chat') {
-                            showToast(`Added ${prod.name} (₹${prod.price}) — ready to pay below!`)
-                          } else {
-                            showToast(`Added ${prod.name} (₹${prod.price}) to bag!`)
-                          }
-                        }}
-                        title={`Click to add ${prod.name} (${prod.stock} in stock)${pDisc.hasDiscount ? ` · ${pDisc.percent}% OFF` : ''}`}
-                      >
-                        <span className="sb-prod-emoji">{prod.emoji || '🛒'}</span>
-                        <span className="sb-prod-name">{prod.name}</span>
-                        {pDisc.hasDiscount && <span className="sb-prod-disc">-{pDisc.percent}%</span>}
-                        <span className="sb-prod-price">₹{Number(prod.price).toFixed(0)}</span>
-                      </button>
-                    )
-                  })
-                )}
-                {availableProducts.length > 12 && (
-                  <button
-                    type="button"
-                    className="sb-view-all-btn"
-                    onClick={() => handleNavClick('Products')}
-                  >
-                    + Show all {availableProducts.length} available products →
-                  </button>
-                )}
-              </div>
-            )}
+            <div className="sb-products-list">
+              {availableProducts.length === 0 ? (
+                <div className="history-empty">Loading live products…</div>
+              ) : (
+                availableProducts.slice(0, 12).map(prod => {
+                  const pDisc = getDiscountInfo(prod)
+                  return (
+                    <button
+                      key={prod.id}
+                      type="button"
+                      className="sb-product-row"
+                      onClick={() => {
+                        addToCart(prod)
+                        if (activeView === 'Chat') {
+                          showToast(`Added ${prod.name} (₹${prod.price}) — ready to pay below!`)
+                        } else {
+                          showToast(`Added ${prod.name} (₹${prod.price}) to bag!`)
+                        }
+                      }}
+                      title={`Click to add ${prod.name} (${prod.stock} in stock)${pDisc.hasDiscount ? ` · ${pDisc.percent}% OFF` : ''}`}
+                    >
+                      <span className="sb-prod-emoji">{prod.emoji || '🛒'}</span>
+                      <span className="sb-prod-name">{prod.name}</span>
+                      {pDisc.hasDiscount && <span className="sb-prod-disc">-{pDisc.percent}%</span>}
+                      <span className="sb-prod-price">₹{Number(prod.price).toFixed(0)}</span>
+                    </button>
+                  )
+                })
+              )}
+              {availableProducts.length > 12 && (
+                <button
+                  type="button"
+                  className="sb-view-all-btn"
+                  onClick={() => handleNavClick('Products')}
+                >
+                  + Show all {availableProducts.length} available products →
+                </button>
+              )}
+            </div>
           </div>
 
           {pinnedChats.length > 0 && (
