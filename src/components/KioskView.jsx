@@ -52,7 +52,7 @@ export default function KioskView({
   const [onlyInStock, setOnlyInStock] = useState(false)
   const [onlyDiscounted, setOnlyDiscounted] = useState(false)
   const [visibleCount, setVisibleCount] = useState(48)
-  const [orderType, setOrderType] = useState('Pickup')
+  const [orderType, setOrderType] = useState('In-Store')
   const [paymentMethod, setPaymentMethod] = useState('UPI')
   const [customerName, setCustomerName] = useState(() => authUser?.fullName || '')
   const [customerPhone, setCustomerPhone] = useState(() => authUser?.phone || '')
@@ -611,19 +611,6 @@ export default function KioskView({
                 <X size={15} />
               </button>
             </div>
-          </div>
-
-          <div className="order-type-switch" role="group" aria-label="Order Type">
-            {['Pickup', 'Delivery', 'In-Store'].map(type => (
-              <button
-                key={type}
-                type="button"
-                className={`order-type-btn ${orderType === type ? 'active' : ''}`}
-                onClick={() => setOrderType(type)}
-              >
-                {type}
-              </button>
-            ))}
           </div>
 
           <div className="cart-items">
