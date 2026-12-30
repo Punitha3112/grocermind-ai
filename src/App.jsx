@@ -21,6 +21,7 @@ import AdminView from './components/AdminView'
 import MobilePayView from './components/MobilePayView'
 import AuthModal from './components/AuthModal'
 import ProductIcon from './components/ProductIcon'
+import ProductDetailModal from './components/ProductDetailModal'
 import { getDiscountInfo, getCartMrpSavings } from './utils/discounts'
 import './styles/storefront.css'
 
@@ -793,6 +794,7 @@ function App() {
   const [authModalOpen, setAuthModalOpen] = useState(false)
   const [authModalMode, setAuthModalMode] = useState('register')
   const [showAccountMenu, setShowAccountMenu] = useState(false)
+  const [selectedProduct, setSelectedProduct] = useState(null)
 
   const [menuState, setMenuState] = useState(null)
   const [showProjectSub, setShowProjectSub] = useState(false)
@@ -856,7 +858,7 @@ function App() {
     { name: 'Chat', icon: MessageSquare, tag: 'AI' },
     { name: 'Products', icon: Package, tag: availableProducts.length > 0 ? String(availableProducts.length) : 'NEW' }
   ]
-  const cartCount = useMemo(() => cart.reduce((s, item) => s + (item.qty || 0), 0), [cart])
+  const cartCount = useMemo(() => cart.reduce((s, item) => s + (item.qty > 0 ? 1 : 0), 0), [cart])
   const cartSubtotal = useMemo(
     () => Math.round(cart.reduce((s, item) => s + Number(item.product?.price || 0) * (item.qty || 0), 0) * 100) / 100,
     [cart]
@@ -1252,20 +1254,36 @@ function App() {
     setCart(prev => {
       const existing = prev.find(i => i.product.id === product.id)
       if (existing) {
-        if (existing.qty >= product.stock) return prev
-        return prev.map(i => i.product.id === product.id ? { product, qty: i.qty + 1 } : i)
+        const nextQty = Math.round((Number(existing.qty) + 1) * 100) / 100
+        if (nextQty > product.stock) return prev
+        return prev.map(i => i.product.id === product.id ? { product, qty: nextQty } : i)
       }
       return [...prev, { product, qty: 1 }]
     })
   }
 
-  function updateCartQty(productId, nextQty) {
+  function setCartItemQty(product, qty) {
+    if (!product) return
+    const cleanQty = Math.round((Number(qty) || 0) * 100) / 100
     setCart(prev => {
-      if (nextQty <= 0) return prev.filter(i => i.product.id !== productId)
+      if (cleanQty <= 0) return prev.filter(i => i.product.id !== product.id)
+      const capped = Math.min(cleanQty, product.stock ?? 99)
+      const existing = prev.find(i => i.product.id === product.id)
+      if (existing) {
+        return prev.map(i => i.product.id === product.id ? { product, qty: capped } : i)
+      }
+      return [...prev, { product, qty: capped }]
+    })
+  }
+
+  function updateCartQty(productId, nextQty) {
+    const cleanQty = Math.round((Number(nextQty) || 0) * 100) / 100
+    setCart(prev => {
+      if (cleanQty <= 0) return prev.filter(i => i.product.id !== productId)
       return prev.map(i => {
         if (i.product.id !== productId) return i
         const maxStock = i.product.stock ?? 99
-        return { ...i, qty: Math.min(nextQty, maxStock) }
+        return { ...i, qty: Math.min(cleanQty, maxStock) }
       })
     })
   }
@@ -3159,6 +3177,7 @@ function App() {
               cart={cart}
               onAddToCart={addToCart}
               onUpdateQty={updateCartQty}
+              onSelectProduct={setSelectedProduct}
               onGoToKiosk={() => handleNavClick('Order Kiosk')}
               onAskGrovia={prompt => { handleNavClick('Chat'); sendMessage(prompt) }}
               authUser={authUser}
@@ -3173,6 +3192,7 @@ function App() {
               cart={cart}
               onAddToCart={addToCart}
               onUpdateQty={updateCartQty}
+              onSelectProduct={setSelectedProduct}
               onClearCart={clearCart}
               onOrderPlaced={() => refreshOrders()}
               onAskGrovia={prompt => { handleNavClick('Chat'); sendMessage(prompt) }}
@@ -3389,6 +3409,17 @@ function App() {
           isFreshOrder
           onClose={() => setChatBillOrder(null)}
           onNewOrder={() => setChatBillOrder(null)}
+        />
+      )}
+
+      {selectedProduct && (
+        <ProductDetailModal
+          product={selectedProduct}
+          inCartQty={cart.find(i => i.product.id === selectedProduct.id)?.qty || 0}
+          onSetCartQty={setCartItemQty}
+          onAskGrovia={prompt => { handleNavClick('Chat'); sendMessage(prompt) }}
+          onClose={() => setSelectedProduct(null)}
+          showToast={showToast}
         />
       )}
 

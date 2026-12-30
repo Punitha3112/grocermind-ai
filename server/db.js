@@ -1528,7 +1528,8 @@ export async function createOrder({ customerName, customerPhone, orderType, paym
 
     for (const reqItem of items) {
         const pid = Number(reqItem.productId);
-        const qty = Math.floor(Number(reqItem.qty) || 0);
+        const rawQty = Number(reqItem.qty) || 0;
+        const qty = Math.round(rawQty * 100) / 100;
         if (!pid || qty <= 0) continue;
 
         const product = byId.get(pid);
@@ -1583,11 +1584,12 @@ export async function createOrder({ customerName, customerPhone, orderType, paym
     const orderCode = `GRV-${codeSuffix}${timeTag}`;
     const invoiceNumber = `INV-${year}-${codeSuffix}${timeTag}`;
 
-    // Decrement product stocks
+    // Decrement product stocks safely (stock column is integer)
     for (const line of verifiedItems) {
+        const deduct = Math.max(1, Math.round(Number(line.qty) || 1));
         await sql`
             UPDATE products
-            SET stock = GREATEST(0, stock - ${line.qty}), updated_at = NOW()
+            SET stock = GREATEST(0, stock - ${deduct}), updated_at = NOW()
             WHERE id = ${line.productId}
         `;
     }
@@ -1694,7 +1696,8 @@ export async function createPaymentSession({ customerName, customerPhone, orderT
 
     for (const reqItem of items) {
         const pid = Number(reqItem.productId);
-        const qty = Math.floor(Number(reqItem.qty) || 0);
+        const rawQty = Number(reqItem.qty) || 0;
+        const qty = Math.round(rawQty * 100) / 100;
         if (!pid || qty <= 0) continue;
         const product = byId.get(pid);
         if (!product) throw new Error(`Product #${pid} is no longer in the catalog.`);

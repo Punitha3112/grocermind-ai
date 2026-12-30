@@ -42,6 +42,7 @@ export default function KioskView({
   cart,
   onAddToCart,
   onUpdateQty,
+  onSelectProduct,
   onClearCart,
   onOrderPlaced,
   onAskGrovia,
@@ -169,7 +170,7 @@ export default function KioskView({
   }, [appliedCoupon, subtotal])
 
   const grandTotal = useMemo(() => Math.max(0, Math.round((subtotal - discountAmount) * 100) / 100), [subtotal, discountAmount])
-  const totalUnits = useMemo(() => cart.reduce((s, item) => s + item.qty, 0), [cart])
+  const totalUnits = useMemo(() => cart.reduce((s, item) => s + (item.qty > 0 ? 1 : 0), 0), [cart])
 
   const comboDeal = useMemo(() => {
     const inStock = products.filter(p => p.isAvailable && p.stock > 0 && p.category !== 'Combo Meals')
@@ -500,7 +501,12 @@ export default function KioskView({
                   const disc = getDiscountInfo(product)
 
                   return (
-                    <article key={product.id} className={`product-card ${out ? 'is-out' : ''}`}>
+                    <article
+                      key={product.id}
+                      className={`product-card is-clickable ${out ? 'is-out' : ''}`}
+                      onClick={() => onSelectProduct?.(product)}
+                      title="Click to choose optional quantity & view allocated price"
+                    >
                       <div className={`product-visual ${getProductTheme(product.category).cls}`}>
                         <ProductIcon product={product} size="card" />
                         {product.badge && <span className="prod-badge-tl">{product.badge}</span>}
@@ -518,7 +524,7 @@ export default function KioskView({
                         <h3 className="product-name">{product.name}</h3>
                         <p className="product-desc">{product.description || `Fresh ${product.category.toLowerCase()} item`}</p>
 
-                        <div className="product-footer">
+                        <div className="product-footer" onClick={e => e.stopPropagation()}>
                           <div className="price-stack">
                             {disc.hasDiscount && (
                               <span className="price-mrp-row">

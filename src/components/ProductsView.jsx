@@ -24,6 +24,7 @@ export default function ProductsView({
   cart,
   onAddToCart,
   onUpdateQty,
+  onSelectProduct,
   onGoToKiosk,
   onAskGrovia,
   showToast
@@ -99,7 +100,7 @@ export default function ProductsView({
     return sortProductsSupermarket(list)
   }, [products, category, onlyInStock, onlyDiscounted, search, sortBy])
 
-  const bagCount = useMemo(() => cart.reduce((s, item) => s + (item.qty || 0), 0), [cart])
+  const bagCount = useMemo(() => cart.reduce((s, item) => s + (item.qty > 0 ? 1 : 0), 0), [cart])
 
   return (
     <div className="sf-shell">
@@ -227,7 +228,12 @@ export default function ProductsView({
               const disc = getDiscountInfo(product)
 
               return (
-                <article key={product.id} className={`product-card ${out ? 'is-out' : ''}`}>
+                <article
+                  key={product.id}
+                  className={`product-card is-clickable ${out ? 'is-out' : ''}`}
+                  onClick={() => onSelectProduct?.(product)}
+                  title="Click to choose optional quantity & view allocated price"
+                >
                   <div className={`product-visual ${getProductTheme(product.category).cls}`}>
                     <ProductIcon product={product} size="card" />
                     {product.badge && <span className="prod-badge-tl">{product.badge}</span>}
@@ -242,7 +248,7 @@ export default function ProductsView({
                     </div>
                     <h3 className="product-name">{product.name}</h3>
                     <p className="product-desc">{product.description || `Fresh ${product.category.toLowerCase()} item`}</p>
-                    <div className="product-footer">
+                    <div className="product-footer" onClick={e => e.stopPropagation()}>
                       <div className="price-stack">
                         {disc.hasDiscount && (
                           <span className="price-mrp-row">
@@ -282,7 +288,7 @@ export default function ProductsView({
                       )}
                     </div>
                     {!out && (
-                      <div className="prod-touch-actions">
+                      <div className="prod-touch-actions" onClick={e => e.stopPropagation()}>
                         <button
                           type="button"
                           className="ask-ai-link-btn"
