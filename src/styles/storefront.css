@@ -254,7 +254,7 @@
   }
   .kiosk-hero-art { display: none; }
 }
-@media (max-width: 780px) {
+@media (max-width: 980px) {
   .kiosk-hero {
     grid-template-columns: 1fr;
   }
@@ -537,6 +537,7 @@
 
 .product-footer {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
   justify-content: space-between;
   gap: 8px;
@@ -545,6 +546,7 @@
 .price-stack {
   display: flex;
   flex-direction: column;
+  min-width: 0;
   line-height: 1.1;
 }
 .price-mrp {
@@ -955,6 +957,8 @@
 
 .sf-tabs {
   display: inline-flex;
+  flex-wrap: wrap;
+  max-width: 100%;
   gap: 4px;
   padding: 4px;
   border-radius: 13px;
@@ -963,6 +967,7 @@
 }
 .app.light .sf-tabs { background: rgba(0, 150, 75, 0.08); }
 .sf-tab {
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -1407,13 +1412,14 @@
 .empty-state p { margin: 0 0 16px; font-size: 13px; }
 
 /* ---- RESPONSIVE ---- */
-@media (max-width: 1120px) {
+@media (max-width: 1280px) {
   .kiosk-layout {
-    grid-template-columns: minmax(0, 1fr) 300px;
+    grid-template-columns: minmax(0, 1fr) 308px;
+    gap: 12px;
   }
 }
 
-@media (max-width: 920px) {
+@media (max-width: 1060px) {
   .kiosk-layout {
     grid-template-columns: 1fr;
   }
@@ -2542,16 +2548,18 @@ textarea {
 
 .prod-touch-actions {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
   margin-top: 8px;
 }
 
 .prod-touch-actions .ask-ai-link-btn {
   min-height: 36px;
-  padding: 6px 8px;
+  padding: 6px 6px;
   font-size: 11px;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* Explicit Touch Display Mode (toggleable in Display Options / Settings) */

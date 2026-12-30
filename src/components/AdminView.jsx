@@ -587,28 +587,6 @@ export default function AdminView({
     }
   }
 
-  async function handleOrderStatus(orderId, status) {
-    try {
-      const res = await fetch(`${apiBase}/api/admin/orders/${orderId}/status`, {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`
-        },
-        body: JSON.stringify({ status })
-      })
-      if (res.status === 401) { logout(); return }
-      const data = await res.json()
-      if (!res.ok) throw new Error(data.error || 'Could not update status')
-      setOrders(prev => prev.map(o => (o.id === orderId ? data.order : o)))
-      onOrdersChanged?.()
-      loadDashboard(token)
-      showToast(`Order ${data.order.orderCode} → ${status}`)
-    } catch (err) {
-      showToast(err.message)
-    }
-  }
-
   async function handleChangePassword(e) {
     e.preventDefault()
     setPwMsg({ type: '', text: '' })

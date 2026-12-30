@@ -2220,9 +2220,9 @@ function App() {
         .voice-ctrl-btn.end { border-color: rgba(248,113,113,0.5); background: rgba(248,113,113,0.18); color: var(--danger); }
 
         /* MODALS & TOAST */
-        .modal-backdrop { position: fixed; inset: 0; z-index: 200; display: grid; place-items: center; padding: 18px; background: rgba(1,8,5,0.62); backdrop-filter: blur(8px); }
-        .modal-card { width: 100%; max-width: 480px; border-radius: 20px; padding: 18px; background: var(--menu-bg); border: 1px solid var(--panel-edge); box-shadow: 0 28px 80px rgba(0,0,0,0.60); }
-        .modal-card.search-card { max-width: 560px; padding: 12px; }
+        .modal-backdrop { position: fixed; inset: 0; z-index: 200; display: grid; place-items: center; padding: 14px; overflow-y: auto; background: rgba(1,8,5,0.62); backdrop-filter: blur(8px); }
+        .modal-card { width: min(480px, calc(100vw - 28px)); max-height: calc(100vh - 28px); overflow-y: auto; border-radius: 20px; padding: 18px; background: var(--menu-bg); border: 1px solid var(--panel-edge); box-shadow: 0 28px 80px rgba(0,0,0,0.60); }
+        .modal-card.search-card { width: min(560px, calc(100vw - 28px)); padding: 12px; }
         .modal-title { font-family: 'Space Grotesk', sans-serif; font-size: 16px; font-weight: 700; margin: 0 0 12px; display: flex; align-items: center; justify-content: space-between; }
         .modal-input { width: 100%; padding: 11px 13px; border-radius: 12px; border: 1px solid var(--panel-edge); background: rgba(255,255,255,0.05); color: var(--text); font-size: 13.5px; outline: none; }
         .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
@@ -2344,18 +2344,61 @@ function App() {
           background: rgba(0, 255, 136, 0.12);
           color: var(--green);
         }
-        .export-wrap / .export-menu / .export-item
+        .composer textarea { width: 100%; padding-right: 176px; }
+        .export-wrap { position: relative; display: inline-flex; }
+        .export-menu {
+          position: absolute;
+          left: 0;
+          top: calc(100% + 6px);
+          z-index: 60;
+          min-width: 176px;
+          padding: 5px;
+          border-radius: 12px;
+          border: 1px solid var(--panel-edge);
+          background: var(--menu-bg);
+          backdrop-filter: blur(18px);
+          box-shadow: 0 14px 36px rgba(0, 0, 0, 0.42);
+          display: flex;
+          flex-direction: column;
+          gap: 2px;
+        }
+        .export-item {
+          width: 100%;
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          padding: 8px 10px;
+          border: 0;
+          border-radius: 8px;
+          background: transparent;
+          color: var(--text);
+          font-size: 12px;
+          font-weight: 600;
+          text-align: left;
+          cursor: pointer;
+          white-space: nowrap;
+        }
+        .export-item:hover { background: var(--hover); color: var(--green); }
         @media (max-width: 960px) { .feature-grid { grid-template-columns: 1fr; } .sidebar { width: 246px; min-width: 246px; } }
         @media (max-width: 820px) {
           .app { padding: 0; gap: 0; } .main { border-radius: 0; border: 0; }
-          .sidebar-backdrop { display: block; position: fixed; inset: 0; z-index: 9; background: rgba(1,10,6,0.62); opacity: 0; pointer-events: none; }
+          .sidebar-backdrop { display: block; position: fixed; inset: 0; z-index: 45; background: rgba(1,10,6,0.62); opacity: 0; pointer-events: none; transition: opacity 0.2s ease; }
           .sidebar-backdrop.show { opacity: 1; pointer-events: auto; }
-          .sidebar { position: fixed; z-index: 10; left: 10px; top: 10px; bottom: 10px; height: auto; width: 272px; min-width: 272px; }
-          .sidebar.closed { width: 272px; min-width: 272px; padding: 16px 12px 12px; opacity: 0; transform: translateX(-115%); pointer-events: none; margin-right: 0; }
+          .sidebar { position: fixed; z-index: 50; left: 10px; top: 10px; bottom: 10px; height: auto; width: min(280px, calc(100vw - 20px)); min-width: 0; }
+          .sidebar.closed { width: min(280px, calc(100vw - 20px)); min-width: 0; padding: 16px 12px 12px; opacity: 0; transform: translateX(-115%); pointer-events: none; margin-right: 0; }
           .icon-button.mobile-close { display: grid; }
-          .topbar { padding: 0 12px; height: 56px; } .top-title-text { max-width: 110px; }
-          .content { padding: 0 14px 14px; } .kbd-hint, .status-text, .top-proj-pill { display: none; }
+          .topbar { padding: 0 10px; height: 56px; gap: 6px; } .top-title-text { max-width: 105px; }
+          .content { padding: 0 12px 12px; } .kbd-hint, .status-text, .top-proj-pill { display: none; }
           .status-pill { padding: 7px; } .history-actions { opacity: 1; } .ctx-submenu { left: 12px; top: 100%; }
+          .composer textarea { padding-right: 128px; }
+        }
+        @media (max-width: 640px) {
+          .top-nav-group { display: none; }
+          .topbar-auth-label { display: none; }
+          .topbar-cart-btn { padding: 0 9px; font-size: 11.5px; }
+          .top-title-text { max-width: 84px; }
+          .composer-top-pills { position: static; justify-content: flex-end; margin-bottom: 6px; }
+          .composer textarea { padding-right: 4px; }
         }
         @media (max-width: 560px) {
           .suggestions { grid-template-columns: 1fr; } .suggestion { flex-direction: row; align-items: center; }
@@ -2575,7 +2618,7 @@ function App() {
                 style={{ borderColor: 'rgba(0,255,136,0.35)' }}
               >
                 <User size={13} />
-                <span>@{authUser.username}</span>
+                <span className="topbar-auth-label">@{authUser.username}</span>
                 <LogOut size={12} style={{ opacity: 0.7 }} />
               </button>
             ) : (
@@ -2587,7 +2630,7 @@ function App() {
                 style={{ borderColor: 'var(--gold-edge)', color: 'var(--gold)' }}
               >
                 <LogIn size={13} />
-                <span>Login / Register</span>
+                <span className="topbar-auth-label">Login / Register</span>
               </button>
             )}
             <button
@@ -2927,7 +2970,7 @@ function App() {
                           type="button"
                           className="chat-bag-link"
                           onClick={() => handleNavClick('Order Kiosk')}
-                          title="Open Order Kiosk for coupons, combos, and pickup/delivery options"
+                          title="Open Order Kiosk for coupons, combos & full bag"
                         >
                           <Store size={12} /> Kiosk
                         </button>
@@ -3051,7 +3094,7 @@ function App() {
                         <span className="listening-pill"><i className="listening-dot" /> Listening — will answer by voice</span>
                       ) : (
                         <>
-                          <span className="composer-note"><Sparkles size={12} /> Powered by local AI</span>
+                          <span className="composer-note"><Sparkles size={12} /> Powered by Grovia AI</span>
                           <span className="kbd-hint">Enter ↵ to send</span>
                         </>
                       )}
