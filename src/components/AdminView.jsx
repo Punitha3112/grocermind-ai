@@ -8,25 +8,16 @@ import {
 import BillModal from './BillModal'
 import { getDiscountInfo } from '../utils/discounts'
 import ProductIcon, { getProductTheme } from './ProductIcon'
+import { SUPERMARKET_AISLE_ORDER, sortCategoriesByAisle } from '../utils/supermarketOrder'
 
-const CATEGORIES = [
-  'Combo Meals',
-  'Fresh Produce',
-  'Dairy & Eggs',
-  'Pantry & Grains',
-  'Bakery & Breakfast',
-  'Snacks & Drinks',
-  'Spices & Masalas',
-  'Beverages & Juices',
-  'Household & Care'
-]
+const CATEGORIES = SUPERMARKET_AISLE_ORDER
 
 const EMOJI_PRESETS = ['🧺', '🍿', '💪', '🍲', '🍅', '🧅', '🥔', '🥦', '🍎', '🍌', '🥛', '🧀', '🥚', '🧈', '🍚', '🫘', '🌾', '🍞', '☕', '🍫', '🌶️', '🍊', '🥥', '🧴']
 
 const EMPTY_FORM = {
   id: null,
   name: '',
-  category: 'Fresh Produce',
+  category: 'Fresh Vegetables',
   price: '',
   originalPrice: '',
   unit: 'kg',
@@ -630,7 +621,7 @@ export default function AdminView({
   const allCategoryOptions = useMemo(() => {
     const s = new Set(CATEGORIES)
     for (const p of products) if (p.category) s.add(p.category)
-    return Array.from(s).sort((a, b) => a.localeCompare(b))
+    return sortCategoriesByAisle(Array.from(s))
   }, [products])
 
   const filteredProducts = useMemo(() => {

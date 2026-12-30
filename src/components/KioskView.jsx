@@ -8,6 +8,7 @@ import BillModal from './BillModal'
 import PaymentQrModal from './PaymentQrModal'
 import { getDiscountInfo, getCartMrpSavings } from '../utils/discounts'
 import ProductIcon, { getProductTheme } from './ProductIcon'
+import { sortCategoriesByAisle, sortProductsSupermarket, getCategoryDisplayLabel } from '../utils/supermarketOrder'
 
 const FESTIVAL_REGEX = /fest|diwali|deepavali|pongal|christmas|xmas|new\s*year|holi|eid|onam|navratri|ugadi|vishu|sankranti|holiday|special|season|mega|celebrat|bonanza/i
 
@@ -49,7 +50,7 @@ export default function KioskView({
 }) {
   const [search, setSearch] = useState('')
   const [category, setCategory] = useState('All')
-  const [sortBy, setSortBy] = useState('featured')
+  const [sortBy, setSortBy] = useState('aisle')
   const [onlyInStock, setOnlyInStock] = useState(false)
   const [onlyDiscounted, setOnlyDiscounted] = useState(false)
   const [visibleCount, setVisibleCount] = useState(48)
@@ -112,9 +113,12 @@ export default function KioskView({
     for (const p of products) {
       counts.set(p.category, (counts.get(p.category) || 0) + 1)
     }
+    const sorted = sortCategoriesByAisle(
+      Array.from(counts.entries()).map(([name, count]) => ({ name, count }))
+    )
     return [
       { name: 'All', count: products.length },
-      ...Array.from(counts.entries()).map(([name, count]) => ({ name, count }))
+      ...sorted
     ]
   }, [products])
 
@@ -137,13 +141,13 @@ export default function KioskView({
       return true
     })
 
-    return [...list].sort((a, b) => {
-      if (sortBy === 'discount-desc') return getDiscountInfo(b).percent - getDiscountInfo(a).percent || getDiscountInfo(b).savings - getDiscountInfo(a).savings
-      if (sortBy === 'price-asc') return a.price - b.price
-      if (sortBy === 'price-desc') return b.price - a.price
-      if (sortBy === 'name') return a.name.localeCompare(b.name)
-      return (b.isFeatured ? 1 : 0) - (a.isFeatured ? 1 : 0)
-    })
+    if (sortBy === 'discount-desc') {
+      return [...list].sort((a, b) => getDiscountInfo(b).percent - getDiscountInfo(a).percent || getDiscountInfo(b).savings - getDiscountInfo(a).savings)
+    }
+    if (sortBy === 'price-asc') return [...list].sort((a, b) => a.price - b.price)
+    if (sortBy === 'price-desc') return [...list].sort((a, b) => b.price - a.price)
+    if (sortBy === 'name') return [...list].sort((a, b) => a.name.localeCompare(b.name))
+    return sortProductsSupermarket(list)
   }, [products, category, onlyInStock, onlyDiscounted, search, sortBy])
 
   const mrpSavings = useMemo(() => getCartMrpSavings(cart), [cart])
@@ -167,10 +171,10 @@ export default function KioskView({
   const grandTotal = useMemo(() => Math.max(0, Math.round((subtotal - discountAmount) * 100) / 100), [subtotal, discountAmount])
   const totalUnits = useMemo(() => cart.reduce((s, item) => s + item.qty, 0), [cart])
 
-  const comboDeal = useMemo(
-    () => products.find(p => p.isFeatured && p.isAvailable && p.stock > 0) || null,
-    [products]
-  )
+  const comboDeal = useMemo(() => {
+    const inStock = products.filter(p => p.isAvailable && p.stock > 0 && p.category !== 'Combo Meals')
+    return sortProductsSupermarket(inStock)[0] || products.find(p => p.isAvailable && p.stock > 0) || null
+  }, [products])
 
   async function applyCouponCode(codeOverride) {
     const code = String(codeOverride ?? couponInput).trim().toUpperCase()
@@ -404,7 +408,7 @@ export default function KioskView({
               </div>
 
               <div className="kiosk-hero-art" aria-hidden="true">
-                <ProductIcon product={comboDeal || { name: 'Weekly Essentials Bucket', category: 'Combo Meals' }} size="card" />
+                <ProductIcon product={comboDeal || { name: 'Carrot', category: 'Fresh Vegetables' }} size="card" />
               </div>
             </div>
 
@@ -425,7 +429,7 @@ export default function KioskView({
               </div>
 
               <select className="sf-select" value={sortBy} onChange={e => setSortBy(e.target.value)}>
-                <option value="featured">Sort: Featured</option>
+                <option value="aisle">Sort: Supermarket Aisles</option>
                 <option value="discount-desc">Biggest Discount</option>
                 <option value="price-asc">Price: Low → High</option>
                 <option value="price-desc">Price: High → Low</option>
@@ -464,7 +468,7 @@ export default function KioskView({
                   className={`sf-cat-pill ${category === cat.name ? 'active' : ''}`}
                   onClick={() => setCategory(cat.name)}
                 >
-                  <span>{cat.name}</span>
+                  <span>{getCategoryDisplayLabel(cat.name)}</span>
                   <span className="sf-cat-count">{cat.count}</span>
                 </button>
               ))}
@@ -482,7 +486,7 @@ export default function KioskView({
                 <Search size={30} style={{ color: 'var(--muted)' }} />
                 <h3>No matching products</h3>
                 <p>Try clearing filters or add new items from the Admin console.</p>
-                <button type="button" className="sf-btn-secondary" onClick={() => { setSearch(''); setCategory('All'); setOnlyInStock(false); setOnlyDiscounted(false); setSortBy('featured') }}>
+                <button type="button" className="sf-btn-secondary" onClick={() => { setSearch(''); setCategory('All'); setOnlyInStock(false); setOnlyDiscounted(false); setSortBy('aisle') }}>
                   Reset Filters
                 </button>
               </div>
@@ -615,7 +619,7 @@ export default function KioskView({
               <div className="cart-empty">
                 <div className="cart-empty-icon"><ShoppingBag size={26} /></div>
                 <strong>Your bag is empty</strong>
-                <p>Tap <strong>+ Add</strong> on any product or combo bucket to start your self-order.</p>
+                <p>Tap <strong>+ Add</strong> on any supermarket product to start your order.</p>
               </div>
             ) : (
               cart.map(({ product, qty }) => (

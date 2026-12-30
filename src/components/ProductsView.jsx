@@ -4,6 +4,7 @@ import {
 } from 'lucide-react'
 import { getDiscountInfo } from '../utils/discounts'
 import ProductIcon, { getProductTheme } from './ProductIcon'
+import { sortCategoriesByAisle, sortProductsSupermarket, getCategoryDisplayLabel } from '../utils/supermarketOrder'
 
 function getVisualClass(category) {
   const c = String(category || '').toLowerCase()
@@ -31,7 +32,7 @@ export default function ProductsView({
   const [category, setCategory] = useState('All')
   const [onlyInStock, setOnlyInStock] = useState(false)
   const [onlyDiscounted, setOnlyDiscounted] = useState(false)
-  const [sortBy, setSortBy] = useState('featured')
+  const [sortBy, setSortBy] = useState('aisle')
   const [visibleCount, setVisibleCount] = useState(48)
 
   useEffect(() => {
@@ -43,9 +44,12 @@ export default function ProductsView({
     for (const p of products) {
       counts.set(p.category, (counts.get(p.category) || 0) + 1)
     }
+    const sorted = sortCategoriesByAisle(
+      Array.from(counts.entries()).map(([name, count]) => ({ name, count }))
+    )
     return [
       { name: 'All', count: products.length },
-      ...Array.from(counts.entries()).map(([name, count]) => ({ name, count }))
+      ...sorted
     ]
   }, [products])
 
@@ -86,13 +90,13 @@ export default function ProductsView({
       }
       return true
     })
-    return [...list].sort((a, b) => {
-      if (sortBy === 'discount-desc') return getDiscountInfo(b).percent - getDiscountInfo(a).percent || getDiscountInfo(b).savings - getDiscountInfo(a).savings
-      if (sortBy === 'price-asc') return a.price - b.price
-      if (sortBy === 'price-desc') return b.price - a.price
-      if (sortBy === 'name') return a.name.localeCompare(b.name)
-      return (b.isFeatured ? 1 : 0) - (a.isFeatured ? 1 : 0)
-    })
+    if (sortBy === 'discount-desc') {
+      return [...list].sort((a, b) => getDiscountInfo(b).percent - getDiscountInfo(a).percent || getDiscountInfo(b).savings - getDiscountInfo(a).savings)
+    }
+    if (sortBy === 'price-asc') return [...list].sort((a, b) => a.price - b.price)
+    if (sortBy === 'price-desc') return [...list].sort((a, b) => b.price - a.price)
+    if (sortBy === 'name') return [...list].sort((a, b) => a.name.localeCompare(b.name))
+    return sortProductsSupermarket(list)
   }, [products, category, onlyInStock, onlyDiscounted, search, sortBy])
 
   const bagCount = useMemo(() => cart.reduce((s, item) => s + (item.qty || 0), 0), [cart])
@@ -102,7 +106,7 @@ export default function ProductsView({
       <div className="sf-scroll">
         <div className="sf-header">
           <div>
-            <h2>Available Products</h2>
+            <h2>Supermarket Products</h2>
             <p>
               <strong>{availableCount}</strong> of {products.length} items live in stock
             </p>
@@ -154,7 +158,7 @@ export default function ProductsView({
             )}
           </div>
           <select className="sf-select" value={sortBy} onChange={e => setSortBy(e.target.value)}>
-            <option value="featured">Sort: Featured</option>
+            <option value="aisle">Sort: Supermarket Aisles</option>
             <option value="discount-desc">Biggest Discount</option>
             <option value="price-asc">Price: Low → High</option>
             <option value="price-desc">Price: High → Low</option>
@@ -193,7 +197,7 @@ export default function ProductsView({
               className={`sf-cat-pill ${category === cat.name ? 'active' : ''}`}
               onClick={() => setCategory(cat.name)}
             >
-              <span>{cat.name}</span>
+              <span>{getCategoryDisplayLabel(cat.name)}</span>
               <span className="sf-cat-count">{cat.count}</span>
             </button>
           ))}
@@ -209,7 +213,7 @@ export default function ProductsView({
             <Search size={30} style={{ color: 'var(--muted)' }} />
             <h3>No products match</h3>
             <p>Try clearing your search or category filter.</p>
-            <button type="button" className="sf-btn-secondary" onClick={() => { setSearch(''); setCategory('All'); setOnlyInStock(false); setOnlyDiscounted(false); setSortBy('featured') }}>
+            <button type="button" className="sf-btn-secondary" onClick={() => { setSearch(''); setCategory('All'); setOnlyInStock(false); setOnlyDiscounted(false); setSortBy('aisle') }}>
               Reset Filters
             </button>
           </div>

@@ -1147,7 +1147,33 @@ export async function listProducts({ search = "", category = "", availableOnly =
     const rows = await sql`
         SELECT *
         FROM products
-        ORDER BY is_featured DESC, category ASC, id ASC
+        ORDER BY
+            CASE WHEN category = 'Combo Meals' THEN 1 ELSE 0 END ASC,
+            CASE category
+                WHEN 'Fresh Vegetables' THEN 1
+                WHEN 'Fresh Fruits' THEN 2
+                WHEN 'Fresh Produce' THEN 3
+                WHEN 'Dairy & Eggs' THEN 4
+                WHEN 'Bakery & Breakfast' THEN 5
+                WHEN 'Rice, Grains & Flours' THEN 6
+                WHEN 'Pulses & Dals' THEN 7
+                WHEN 'Pantry & Grains' THEN 8
+                WHEN 'Cooking Oils & Ghee' THEN 9
+                WHEN 'Spices & Masalas' THEN 10
+                WHEN 'Dry Fruits & Nuts' THEN 11
+                WHEN 'Snacks & Biscuits' THEN 12
+                WHEN 'Snacks & Drinks' THEN 13
+                WHEN 'Beverages & Juices' THEN 14
+                WHEN 'Tea, Coffee & Health Drinks' THEN 15
+                WHEN 'Ready-to-Cook & Sauces' THEN 16
+                WHEN 'Frozen & Ice Cream' THEN 17
+                WHEN 'Household & Cleaning' THEN 18
+                WHEN 'Household & Care' THEN 19
+                WHEN 'Personal Care & Wellness' THEN 20
+                ELSE 99
+            END ASC,
+            name ASC,
+            id ASC
     `;
     const q = String(search || "").trim().toLowerCase();
     const cat = String(category || "").trim().toLowerCase();

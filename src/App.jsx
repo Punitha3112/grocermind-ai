@@ -863,12 +863,12 @@ function App() {
   )
   const cartMrpSavings = useMemo(() => getCartMrpSavings(cart), [cart])
   const suggestions = [
-    { icon: ShoppingBasket, tag: 'BUY', title: 'Browse & Buy', description: 'Tap products, compare deals & checkout fast', prompt: 'Show me today’s best deals and popular products I can buy right now.' },
-    { icon: Search, tag: 'QUERY', title: 'Ask About Products', description: 'Check live prices, stock & promo offers', prompt: 'What products and active festival or daily offers are available in the store?' },
-    { icon: Wallet, tag: 'BUDGET', title: 'Smart Budget', description: 'Plan groceries and save every week', prompt: 'Help me plan groceries within a budget of ₹2000.' },
-    { icon: CalendarDays, tag: 'PLAN', title: 'Meal Planner', description: 'Build balanced 7-day home menus', prompt: 'Suggest a healthy 7-day meal plan.' }
+    { icon: ShoppingBasket, tag: 'AISLES', title: 'Fresh Vegetables & Fruits', description: 'Shop carrots, tomatoes, potatoes, onions & fruits', prompt: 'Show me fresh vegetables and fruits with prices and discounts.' },
+    { icon: Package, tag: 'DAILY', title: 'Dairy, Bakery & Staples', description: 'Milk, eggs, bread, rice, dals & cooking oils', prompt: 'List available dairy, eggs, rice, and cooking oil products with prices.' },
+    { icon: Search, tag: 'PRICES', title: 'Check Prices & Deals', description: 'Ask live stock, MRP discounts & offers', prompt: 'What supermarket products and active offers are on discount today?' },
+    { icon: Wallet, tag: 'BUDGET', title: 'Smart Grocery List', description: 'Build a monthly list within your budget', prompt: 'Help me plan supermarket groceries within a budget of ₹2000.' }
   ]
-  const quickChips = ['Show top deals today', 'Price of Basmati Rice & Milk', '₹2000 kulla grocery list podu', 'Order Weekly Essentials Bucket']
+  const quickChips = ['Price of carrot, tomato & onion', 'Fresh fruits & dairy deals', '₹2000 kulla grocery list podu', 'Order milk, bread & eggs']
 
   const featureMeta = {
     'Shopping List': {
