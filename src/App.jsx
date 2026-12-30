@@ -785,7 +785,9 @@ function App() {
   const [chatPaySession, setChatPaySession] = useState(null)
   const [chatBillOrder, setChatBillOrder] = useState(null)
   const [chatCheckingOut, setChatCheckingOut] = useState('')
-  const [authUser, setAuthUser] = useState(null)
+  const [authUser, setAuthUser] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('grovia-user-profile') || 'null') } catch { return null }
+  })
   const [authModalOpen, setAuthModalOpen] = useState(false)
   const [authModalMode, setAuthModalMode] = useState('register')
 
@@ -1404,12 +1406,14 @@ function App() {
       .then(d => {
         if (d?.ok && d.user) {
           setAuthUser(d.user)
+          try { localStorage.setItem('grovia-user-profile', JSON.stringify(d.user)) } catch { /* ignore */ }
         } else {
           throw new Error('expired')
         }
       })
       .catch(() => {
         localStorage.removeItem('grovia-user-token')
+        localStorage.removeItem('grovia-user-profile')
         setAuthUser(null)
       })
   }, [])
@@ -1418,15 +1422,19 @@ function App() {
     setAuthUser(user)
     try {
       localStorage.setItem('grovia-user-token', token)
+      localStorage.setItem('grovia-user-profile', JSON.stringify(user))
       sessionStorage.setItem('grovia-auth-dismissed', '1')
     } catch { /* ignore */ }
     setAuthModalOpen(false)
-    showToast(mode === 'register' ? `Welcome @${user.username}! Saved to Neon Postgres.` : `Signed in as @${user.username}`)
+    showToast(mode === 'register' ? `Welcome, @${user.username}! Account created.` : `Signed in as @${user.username}`)
   }
 
   function handleAuthLogout() {
     setAuthUser(null)
-    try { localStorage.removeItem('grovia-user-token') } catch { /* ignore */ }
+    try {
+      localStorage.removeItem('grovia-user-token')
+      localStorage.removeItem('grovia-user-profile')
+    } catch { /* ignore */ }
     showToast('Signed out')
   }
 
@@ -1683,7 +1691,7 @@ function App() {
       if (placedOrders.length > 0) {
         refreshProducts()
         refreshOrders()
-        showToast(`Order ${placedOrders[0].orderCode} placed in Neon Postgres!`)
+        showToast(`Order ${placedOrders[0].orderCode} placed!`)
       }
 
       updateConversation(prev => [...prev,{
@@ -2520,7 +2528,7 @@ function App() {
                   {authUser ? authUser.fullName : 'Sign In / Register'}
                 </div>
                 <div className="profile-sub">
-                  {authUser ? `@${authUser.username}` : 'Save account in Neon'}
+                  {authUser ? `@${authUser.username}` : 'Sign in for faster checkout'}
                 </div>
               </div>
             </div>

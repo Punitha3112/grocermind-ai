@@ -103,7 +103,7 @@ export default function ProductsView({
           <div>
             <h2>Available Products</h2>
             <p>
-              <strong>{availableCount}</strong> of {products.length} items live in stock · Synced from Neon Postgres
+              <strong>{availableCount}</strong> of {products.length} items live in stock
             </p>
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
@@ -201,7 +201,7 @@ export default function ProductsView({
         {loadingProducts && products.length === 0 ? (
           <div className="empty-state">
             <Package size={32} style={{ color: 'var(--green)' }} />
-            <h3>Loading live products from Neon…</h3>
+            <h3>Loading live products…</h3>
           </div>
         ) : filtered.length === 0 ? (
           <div className="empty-state">

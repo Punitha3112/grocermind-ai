@@ -55,59 +55,115 @@ export default function AuthModal({
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="admin-login-card" style={{ position: 'relative', maxWidth: 440 }} onClick={e => e.stopPropagation()}>
+      <div className="auth-modal-card" onClick={e => e.stopPropagation()}>
         <button
           type="button"
-          className="mini-icon-btn"
+          className="mini-icon-btn auth-modal-close"
           onClick={onClose}
-          aria-label="Close login modal"
-          style={{ position: 'absolute', top: 14, right: 14 }}
+          aria-label="Close"
         >
           <X size={16} />
         </button>
 
-        <div className="admin-login-head" style={{ textAlign: 'center', marginBottom: 14 }}>
-          <div className="admin-shield" style={{ margin: '0 auto 10px' }}>
-            <ShieldCheck size={24} />
+        <div className="auth-modal-head">
+          <div className="auth-modal-badge">
+            <ShieldCheck size={20} />
           </div>
-          <h3 style={{ margin: 0, fontFamily: "'Space Grotesk', sans-serif", fontSize: 20 }}>
-            {mode === 'register' ? 'Create Account' : 'Welcome Back'}
-          </h3>
-          <p style={{ margin: '4px 0 0', fontSize: 12, color: 'var(--muted)' }}>
-            Synced live with Neon Postgres · Fast checkout &amp; saved history
-          </p>
+          <div>
+            <h3>{mode === 'register' ? 'Create Account' : 'Welcome Back'}</h3>
+            <p>{mode === 'register' ? 'Fast checkout & saved order history' : 'Sign in to access your account'}</p>
+          </div>
         </div>
 
-        <div className="sf-tabs" style={{ width: '100%', display: 'grid', gridTemplateColumns: '1fr 1fr', marginBottom: 14 }}>
+        <div className="sf-tabs auth-modal-tabs">
           <button
             type="button"
             className={`sf-tab ${mode === 'register' ? 'active' : ''}`}
-            style={{ justifyContent: 'center' }}
             onClick={() => { setMode('register'); setError('') }}
           >
-            <UserPlus size={14} /> Register
+            <UserPlus size={13} /> Register
           </button>
           <button
             type="button"
             className={`sf-tab ${mode === 'login' ? 'active' : ''}`}
-            style={{ justifyContent: 'center' }}
             onClick={() => { setMode('login'); setError('') }}
           >
-            <LogIn size={14} /> Login
+            <LogIn size={13} /> Login
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} autoComplete="off" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          {mode === 'register' && (
+        <form onSubmit={handleSubmit} autoComplete="off" className="auth-modal-form">
+          {mode === 'register' ? (
+            <>
+              <div className="form-2col">
+                <div className="sf-field">
+                  <label>Full Name *</label>
+                  <div className="input-with-icon">
+                    <User size={14} />
+                    <input
+                      className="sf-input"
+                      value={fullName}
+                      onChange={e => setFullName(e.target.value)}
+                      placeholder="Your full name"
+                      required
+                    />
+                  </div>
+                </div>
+                <div className="sf-field">
+                  <label>Username *</label>
+                  <div className="input-with-icon">
+                    <User size={14} />
+                    <input
+                      className="sf-input"
+                      value={username}
+                      onChange={e => setUsername(e.target.value.replace(/\s+/g, ''))}
+                      placeholder="e.g. aarav_24"
+                      autoComplete="username"
+                      required
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="form-2col">
+                <div className="sf-field">
+                  <label>Email</label>
+                  <div className="input-with-icon">
+                    <Mail size={14} />
+                    <input
+                      className="sf-input"
+                      type="email"
+                      value={email}
+                      onChange={e => setEmail(e.target.value)}
+                      placeholder="name@example.com"
+                    />
+                  </div>
+                </div>
+                <div className="sf-field">
+                  <label>Phone</label>
+                  <div className="input-with-icon">
+                    <Phone size={14} />
+                    <input
+                      className="sf-input"
+                      value={phone}
+                      onChange={e => setPhone(e.target.value)}
+                      placeholder="9000012345"
+                    />
+                  </div>
+                </div>
+              </div>
+            </>
+          ) : (
             <div className="sf-field">
-              <label>Full Name *</label>
+              <label>Username *</label>
               <div className="input-with-icon">
                 <User size={14} />
                 <input
                   className="sf-input"
-                  value={fullName}
-                  onChange={e => setFullName(e.target.value)}
-                  placeholder="Enter your full name"
+                  value={username}
+                  onChange={e => setUsername(e.target.value.replace(/\s+/g, ''))}
+                  placeholder="Enter your username"
+                  autoComplete="username"
                   required
                 />
               </div>
@@ -115,53 +171,8 @@ export default function AuthModal({
           )}
 
           <div className="sf-field">
-            <label>Username *</label>
-            <div className="input-with-icon">
-              <User size={14} />
-              <input
-                className="sf-input"
-                value={username}
-                onChange={e => setUsername(e.target.value.replace(/\s+/g, ''))}
-                placeholder="e.g. aarav_24"
-                autoComplete="username"
-                required
-              />
-            </div>
-          </div>
-
-          {mode === 'register' && (
-            <div className="form-2col">
-              <div className="sf-field">
-                <label>Email (optional)</label>
-                <div className="input-with-icon">
-                  <Mail size={14} />
-                  <input
-                    className="sf-input"
-                    type="email"
-                    value={email}
-                    onChange={e => setEmail(e.target.value)}
-                    placeholder="name@example.com"
-                  />
-                </div>
-              </div>
-              <div className="sf-field">
-                <label>Phone (optional)</label>
-                <div className="input-with-icon">
-                  <Phone size={14} />
-                  <input
-                    className="sf-input"
-                    value={phone}
-                    onChange={e => setPhone(e.target.value)}
-                    placeholder="9000012345"
-                  />
-                </div>
-              </div>
-            </div>
-          )}
-
-          <div className="sf-field">
             <label>Password *</label>
-            <div className="input-with-icon" style={{ position: 'relative' }}>
+            <div className="input-with-icon">
               <Lock size={14} />
               <input
                 className="sf-input"
@@ -187,19 +198,18 @@ export default function AuthModal({
 
           {error && <div className="sf-error-box">{error}</div>}
 
-          <button type="submit" className="sf-btn-primary" disabled={loading} style={{ width: '100%', height: 42, justifyContent: 'center', marginTop: 4 }}>
+          <button type="submit" className="sf-btn-primary auth-submit-btn" disabled={loading}>
             {loading
               ? 'Please wait…'
               : mode === 'register'
-                ? <><UserPlus size={15} /> Register &amp; Save to Neon</>
+                ? <><UserPlus size={15} /> Create Account</>
                 : <><LogIn size={15} /> Sign In</>}
           </button>
 
           <button
             type="button"
-            className="btn-ghost"
+            className="auth-guest-btn"
             onClick={onClose}
-            style={{ width: '100%', marginTop: 2, fontSize: 12 }}
           >
             Continue browsing as guest
           </button>
