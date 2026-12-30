@@ -2266,9 +2266,9 @@ function App() {
         .voice-ctrl-btn.end { border-color: rgba(248,113,113,0.5); background: rgba(248,113,113,0.18); color: var(--danger); }
 
         /* MODALS & TOAST */
-        .modal-backdrop { position: fixed; inset: 0; z-index: 200; display: grid; place-items: center; padding: 14px; overflow-y: auto; background: rgba(1,8,5,0.62); backdrop-filter: blur(8px); }
-        .modal-card { width: min(480px, calc(100vw - 28px)); max-height: calc(100vh - 28px); overflow-y: auto; border-radius: 20px; padding: 18px; background: var(--menu-bg); border: 1px solid var(--panel-edge); box-shadow: 0 28px 80px rgba(0,0,0,0.60); }
-        .modal-card.search-card { width: min(560px, calc(100vw - 28px)); padding: 12px; }
+        .modal-backdrop { position: fixed; inset: 0; z-index: 200; display: grid; place-items: center; padding: 12px; overflow-y: auto; overscroll-behavior: contain; background: rgba(1,8,5,0.66); backdrop-filter: blur(8px); }
+        .modal-card { width: min(480px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow-y: auto; border-radius: 20px; padding: 18px; background: var(--menu-bg); border: 1px solid var(--panel-edge); box-shadow: 0 28px 80px rgba(0,0,0,0.60); }
+        .modal-card.search-card { width: min(560px, calc(100vw - 24px)); padding: 12px; }
         .modal-title { font-family: 'Space Grotesk', sans-serif; font-size: 16px; font-weight: 700; margin: 0 0 12px; display: flex; align-items: center; justify-content: space-between; }
         .modal-input { width: 100%; padding: 11px 13px; border-radius: 12px; border: 1px solid var(--panel-edge); background: rgba(255,255,255,0.05); color: var(--text); font-size: 13.5px; outline: none; }
         .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }

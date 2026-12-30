@@ -3419,3 +3419,130 @@ textarea {
   .products-bag-bar { margin: 0 10px 10px; padding: 9px 10px; }
   .pbb-cta { width: 100%; justify-content: center; }
 }
+
+/* ---- UNIVERSAL VIEWPORT-SAFE MODALS & AUTH / PAYMENT SCREENS ---- */
+.auth-modal-card,
+.pay-qr-modal,
+.bill-modal,
+.pd-modal-card,
+.admin-modal {
+  max-height: calc(100dvh - 24px);
+  width: min(100%, calc(100vw - 24px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.auth-modal-card { width: min(450px, calc(100vw - 24px)); }
+.pay-qr-modal { width: min(460px, calc(100vw - 24px)); }
+.bill-modal { width: min(540px, calc(100vw - 24px)); }
+.pd-modal-card { width: min(740px, calc(100vw - 24px)); }
+.admin-modal { width: min(780px, calc(100vw - 24px)); }
+
+.mobile-pay-shell {
+  align-items: safe center;
+  padding: 14px 12px 24px;
+}
+.mobile-pay-card {
+  width: min(430px, 100%);
+  max-height: calc(100dvh - 28px);
+  overflow-y: auto;
+  padding: 16px 16px 18px;
+  scrollbar-width: thin;
+}
+
+.admin-login-wrap {
+  padding: 12px 8px;
+}
+.admin-login-card {
+  max-height: calc(100dvh - 96px);
+  overflow-y: auto;
+  padding: 20px 20px;
+}
+
+/* Compact fit for typical laptop screens (height <= 760px) */
+@media (max-height: 760px) {
+  .auth-modal-card {
+    padding: 15px 18px 14px;
+  }
+  .auth-modal-head {
+    margin-bottom: 10px;
+    gap: 10px;
+  }
+  .auth-modal-badge {
+    width: 34px;
+    height: 34px;
+  }
+  .auth-modal-head h3 { font-size: 16.5px; }
+  .auth-modal-tabs { margin-bottom: 10px; }
+  .auth-modal-form { gap: 8px; }
+  .auth-modal-form .sf-input { height: 34px; font-size: 12px; }
+  .auth-submit-btn { height: 36px; }
+
+  .pay-qr-modal {
+    padding: 15px 16px;
+  }
+  .pay-qr-head { margin-bottom: 8px; }
+  .pay-qr-head h2 { font-size: 18px; margin: 2px 0; }
+  .pay-bill-box { padding: 8px 11px; margin-bottom: 9px; }
+  .pay-bill-items { max-height: 82px; margin-bottom: 6px; padding-bottom: 6px; }
+  .pay-qr-frame {
+    width: 164px;
+    height: 164px;
+    padding: 8px;
+    border-radius: 16px;
+  }
+  .pay-qr-section { gap: 7px; padding-top: 2px; }
+  .pay-wait-pill { padding: 4px 11px; font-size: 11px; }
+  .pay-scan-hint { font-size: 11px; }
+
+  .mobile-pay-brand { padding-bottom: 10px; margin-bottom: 10px; }
+  .mobile-pay-amount { padding: 10px 12px; margin-bottom: 10px; }
+  .mobile-pay-amount strong { font-size: 28px; }
+  .mobile-pm-btn { padding: 8px 11px; }
+  .mobile-pay-methods { gap: 5px; margin-bottom: 8px; }
+
+  .bill-modal { padding: 16px 16px 14px; }
+  .pd-modal-card { padding: 14px; }
+  .pd-media { aspect-ratio: 4 / 2.8; }
+}
+
+/* Compact fit for narrow phones (width <= 520px) */
+@media (max-width: 520px) {
+  .auth-modal-card {
+    padding: 16px 14px 14px;
+    border-radius: 18px;
+  }
+  .pay-qr-modal {
+    padding: 14px 12px;
+    border-radius: 18px;
+  }
+  .pay-qr-frame {
+    width: 158px;
+    height: 158px;
+  }
+  .pay-qr-actions {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  .pay-qr-actions .btn-ghost {
+    grid-column: 1 / -1;
+    justify-content: center;
+  }
+  .bill-modal {
+    padding: 14px 12px;
+    border-radius: 18px;
+  }
+  .bill-meta-grid {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .mobile-pay-card {
+    padding: 14px 12px;
+    border-radius: 20px;
+  }
+  .pd-sub-actions {
+    flex-wrap: wrap;
+  }
+}
