@@ -1177,6 +1177,7 @@ REAL TOOLS & HONESTY:
   8. add_to_kiosk_cart (add live store products straight to the Kiosk Bag & shopping list!)
   9. place_store_order (Creates a LIVE order bill & QR payment session PAY-XXXXXXXX in Neon Postgres with zero GST so the user can pay via UPI/Card/Cash or Pay on Delivery and auto-generate their invoice!)
 - Whenever the user asks to **order**, **buy**, **purchase**, **book**, **pay**, or **place order** for store items (e.g. "order 2 kg rice", "buy milk and paneer", "place order"):
+  - **Call place_store_order DIRECTLY in Step 1** — do NOT call search_store_catalog first! place_store_order searches the live Neon catalog and computes exact totals automatically.
   - If they ask for **Pay on Delivery / Cash on Delivery / COD**, pass paymentMethod: "Pay on Delivery" so it places the confirmed order immediately! When the tool returns status "PLACED_COD", confirm the **items**, **order code**, **invoice number**, **total in ₹ (zero GST)**, and **Pay on Delivery**, and tell them to tap **View / Print Bill** below — do NOT mention any QR code.
   - Otherwise call **place_store_order** right away — then confirm the **items**, **total in ₹ (zero GST)**, and **payment session ID**, and let them know they can tap **Scan QR & Pay**, **Pay Page**, or **Pay on Delivery** below to finish and generate their bill!
 - Whenever the user asks to **"add to list"** or **"add to cart/bag"** for items available in the store catalog, call **manage_shopping_list** (action: "add") AND **add_to_kiosk_cart** so BOTH the shopping list AND the live Kiosk Bag update automatically!
@@ -1918,6 +1919,66 @@ app.patch(["/admin/orders/:id/status", "/api/admin/orders/:id/status"], requireA
     }
 });
 
+async function tryInstantBuyOrder(userText) {
+    const raw = String(userText || "").trim();
+    if (!/\b(buy|order|purchase|book|place\s+order)\b/i.test(raw)) return null;
+    if (/\b(how|what|why|when|can\s+i|should|suggest|recommend|cheap|best|compare|recipe|plan|cancel|history|past|previous)\b/i.test(raw)) return null;
+    if (raw.includes("?")) return null;
+
+    const isCod = /\b(pay\s+on\s+delivery|cash\s+on\s+delivery|cod)\b/i.test(raw);
+    const cleaned = raw
+        .replace(/^(please|pls|hi|hey|hello|grovia|can you|could you|i want to|i'd like to|i would like to|i need to|let me|need to|want to)\s+/gi, "")
+        .replace(/^(please|pls|i want to|i'd like to|i would like to|i need to|let me)\s+/gi, "")
+        .replace(/^(place\s+(an\s+)?order\s+(for|of)|order|buy|purchase|book)\s+/i, "")
+        .replace(/\b(via|with|using|by|on)?\s*(pay\s+on\s+delivery|cash\s+on\s+delivery|cod|upi|qr|card|cash)\b/gi, "")
+        .replace(/\b(please|pls|now|immediately|from\s+(the\s+)?store|for\s+me)\b/gi, "")
+        .trim();
+
+    if (!cleaned || cleaned.length > 140) return null;
+
+    const parts = cleaned
+        .split(/\s*(?:,|&|\band\b|\+)\s*/i)
+        .map(s => s.trim())
+        .filter(Boolean);
+    if (parts.length === 0 || parts.length > 8) return null;
+
+    const parsedItems = [];
+    for (const part of parts) {
+        const m = part.match(/^(\d+(?:\.\d+)?)\s*(?:x|×|kg|kgs|g|gm|gms|l|ltr|litre|liter|ml|pack|packs|packet|packets|bar|bars|box|boxes|bottle|bottles|can|cans|dozen|piece|pieces|pc|pcs)?\s*(?:of\s+)?(.+)$/i);
+        const qty = m ? Math.max(0.25, Math.min(50, Number(m[1]) || 1)) : 1;
+        const name = (m ? m[2] : part).replace(/[.!]+$/, "").trim();
+        if (!name || name.length < 2) return null;
+        const prod = await findBestCatalogProduct(name);
+        if (!prod || !prod.isAvailable || (prod.price === null || prod.price <= 0)) return null;
+        if (prod.stock !== null && prod.stock !== undefined && prod.stock <= 0) return null;
+        parsedItems.push({ name: prod.name, qty });
+    }
+
+    const sideEffects = { placedOrders: [], paymentSessions: [], cartAdditions: [] };
+    const result = await executeTool("place_store_order", {
+        items: parsedItems,
+        paymentMethod: isCod ? "Pay on Delivery" : "UPI",
+        orderType: isCod ? "Delivery" : "Pickup",
+        notes: isCod ? "Pay on Delivery via Grovia Instant Chat" : "Ordered via Grovia Instant Chat"
+    }, sideEffects);
+
+    if (!result?.ok) return null;
+    const reply = formatOrderPlacedReply(sideEffects, result);
+    if (!reply) return null;
+
+    return {
+        ok: true,
+        topic: "GROCERY",
+        reply,
+        toolsUsed: ["place_store_order"],
+        placedOrders: sideEffects.placedOrders,
+        paymentSessions: sideEffects.paymentSessions,
+        cartAdditions: [],
+        modelUsed: "instant-order",
+        memorySummary: getMemorySummary()
+    };
+}
+
 // ============================================
 // ROUTES — GROVIA AI CHAT
 // ============================================
@@ -1961,6 +2022,13 @@ app.post(["/chat", "/api/chat"], async (req, res) => {
                     memorySummary: getMemorySummary()
                 });
             }
+        }
+
+        // Ultra-fast zero-LLM instant checkout for clear direct buy/order messages (e.g. "I want to buy 2 Lays Magic Masala and 1 Maggi")
+        const instantOrder = await tryInstantBuyOrder(userText);
+        if (instantOrder) {
+            await dbWriteQueue;
+            return res.json(instantOrder);
         }
 
         const topic = await classifyTopic(userText, validHistory);
