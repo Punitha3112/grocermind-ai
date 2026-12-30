@@ -795,6 +795,7 @@ function App() {
   const [authModalMode, setAuthModalMode] = useState('register')
   const [showAccountMenu, setShowAccountMenu] = useState(false)
   const [selectedProduct, setSelectedProduct] = useState(null)
+  const [autoOpenCartTick, setAutoOpenCartTick] = useState(0)
   const [wishlistIds, setWishlistIds] = useState(() => {
     try { return JSON.parse(localStorage.getItem('grovia-wishlist') || '[]') } catch { return [] }
   })
@@ -3214,7 +3215,10 @@ function App() {
               onSelectProduct={setSelectedProduct}
               wishlistIds={wishlistIds}
               onToggleWishlist={toggleWishlist}
-              onGoToKiosk={() => handleNavClick('Order Kiosk')}
+              onGoToKiosk={openBag => {
+                handleNavClick('Order Kiosk')
+                if (openBag) setAutoOpenCartTick(t => t + 1)
+              }}
               onAskGrovia={prompt => { handleNavClick('Chat'); sendMessage(prompt) }}
               authUser={authUser}
               showToast={showToast}
@@ -3233,6 +3237,7 @@ function App() {
               onOrderPlaced={() => refreshOrders()}
               onAskGrovia={prompt => { handleNavClick('Chat'); sendMessage(prompt) }}
               authUser={authUser}
+              autoOpenCartTick={autoOpenCartTick}
               showToast={showToast}
             />
           ) : activeView === 'Pay' ? (

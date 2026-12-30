@@ -47,6 +47,7 @@ export default function KioskView({
   onOrderPlaced,
   onAskGrovia,
   authUser,
+  autoOpenCartTick = 0,
   showToast
 }) {
   const [search, setSearch] = useState('')
@@ -80,6 +81,12 @@ export default function KioskView({
   const [paymentSession, setPaymentSession] = useState(null)
   const [receipt, setReceipt] = useState(null)
   const [mobileCartOpen, setMobileCartOpen] = useState(false)
+  const [showCustomerBox, setShowCustomerBox] = useState(false)
+  const [showPromoBox, setShowPromoBox] = useState(false)
+
+  useEffect(() => {
+    if (autoOpenCartTick > 0) setMobileCartOpen(true)
+  }, [autoOpenCartTick])
 
   const loadCoupons = useCallback(() => {
     fetch(`${apiBase}/api/coupons`)
@@ -284,6 +291,7 @@ export default function KioskView({
     if (!coupon) return
     setCouponInput(coupon.code)
     setCouponError('')
+    setShowPromoBox(true)
     if (cart.length > 0 && unpricedCount === 0 && subtotal >= Number(coupon.minOrder || 0)) {
       applyCouponCode(coupon.code)
       return
@@ -676,60 +684,84 @@ export default function KioskView({
           </div>
 
           <div className="cart-footer">
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
-              <input
-                className="cart-input"
-                value={customerName}
-                onChange={e => setCustomerName(e.target.value)}
-                placeholder="Name (optional)"
-                maxLength={60}
-              />
-              <input
-                className="cart-input"
-                value={customerPhone}
-                onChange={e => setCustomerPhone(e.target.value)}
-                placeholder="Phone (for bill)"
-                maxLength={20}
-              />
+            <div className="cart-opt-row">
+              <button
+                type="button"
+                className={`cart-opt-chip ${showCustomerBox || customerName || customerPhone ? 'active' : ''}`}
+                onClick={() => setShowCustomerBox(v => !v)}
+              >
+                {customerName ? customerName : '+ Name / Phone'}
+              </button>
+              <button
+                type="button"
+                className={`cart-opt-chip ${showPromoBox || appliedCoupon ? 'active' : ''}`}
+                onClick={() => setShowPromoBox(v => !v)}
+              >
+                <Tag size={11} />
+                {appliedCoupon ? `${appliedCoupon.code} (−₹${discountAmount.toFixed(0)})` : 'Promo Code'}
+              </button>
             </div>
 
-            <div className="coupon-box">
-              <input
-                className="cart-input"
-                value={couponInput}
-                onChange={e => { setCouponInput(e.target.value.toUpperCase()); setCouponError('') }}
-                placeholder="Promo code (FRESH10)"
-                maxLength={20}
-              />
-              {appliedCoupon ? (
-                <button type="button" className="coupon-apply-btn" style={{ color: 'var(--danger)', borderColor: 'rgba(248,113,113,0.4)' }} onClick={removeCoupon}>
-                  Remove
-                </button>
-              ) : (
-                <button type="button" className="coupon-apply-btn" disabled={checkingCoupon || cart.length === 0} onClick={() => applyCouponCode()}>
-                  <Tag size={11} /> Apply
-                </button>
-              )}
-            </div>
-
-            {availableCoupons.length > 0 && cart.length > 0 && (
-              <div className="coupon-chips">
-                {availableCoupons.slice(0, 3).map(c => (
-                  <button
-                    key={c.id}
-                    type="button"
-                    className={`coupon-chip ${appliedCoupon?.code === c.code ? 'active' : ''}`}
-                    onClick={() => applyCouponCode(c.code)}
-                    title={c.description}
-                  >
-                    {c.code}
-                  </button>
-                ))}
+            {showCustomerBox && (
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                <input
+                  className="cart-input"
+                  value={customerName}
+                  onChange={e => setCustomerName(e.target.value)}
+                  placeholder="Name (optional)"
+                  maxLength={60}
+                />
+                <input
+                  className="cart-input"
+                  value={customerPhone}
+                  onChange={e => setCustomerPhone(e.target.value)}
+                  placeholder="Phone (for bill)"
+                  maxLength={20}
+                />
               </div>
             )}
 
-            {couponError && (
-              <div style={{ fontSize: 10.5, color: 'var(--danger)', fontWeight: 600 }}>{couponError}</div>
+            {showPromoBox && (
+              <>
+                <div className="coupon-box">
+                  <input
+                    className="cart-input"
+                    value={couponInput}
+                    onChange={e => { setCouponInput(e.target.value.toUpperCase()); setCouponError('') }}
+                    placeholder="Promo code (FRESH10)"
+                    maxLength={20}
+                  />
+                  {appliedCoupon ? (
+                    <button type="button" className="coupon-apply-btn" style={{ color: 'var(--danger)', borderColor: 'rgba(248,113,113,0.4)' }} onClick={removeCoupon}>
+                      Remove
+                    </button>
+                  ) : (
+                    <button type="button" className="coupon-apply-btn" disabled={checkingCoupon || cart.length === 0} onClick={() => applyCouponCode()}>
+                      <Tag size={11} /> Apply
+                    </button>
+                  )}
+                </div>
+
+                {availableCoupons.length > 0 && cart.length > 0 && (
+                  <div className="coupon-chips">
+                    {availableCoupons.slice(0, 3).map(c => (
+                      <button
+                        key={c.id}
+                        type="button"
+                        className={`coupon-chip ${appliedCoupon?.code === c.code ? 'active' : ''}`}
+                        onClick={() => applyCouponCode(c.code)}
+                        title={c.description}
+                      >
+                        {c.code}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {couponError && (
+                  <div style={{ fontSize: 10.5, color: 'var(--danger)', fontWeight: 600 }}>{couponError}</div>
+                )}
+              </>
             )}
 
             <div className="pay-row" role="group" aria-label="Payment method">

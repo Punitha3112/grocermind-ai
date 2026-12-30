@@ -2,7 +2,7 @@ import { useState, useMemo, useEffect } from 'react'
 import {
   Search, Plus, Minus, ShoppingBag, Package, RefreshCw, X, ArrowRight, Sparkles, Tag, Percent, Heart, Star, Flame
 } from 'lucide-react'
-import { getDiscountInfo } from '../utils/discounts'
+import { getDiscountInfo, getCartMrpSavings } from '../utils/discounts'
 import ProductIcon, { getProductTheme } from './ProductIcon'
 import { sortCategoriesByAisle, sortProductsSupermarket, getCategoryDisplayLabel, normalizeSearchText } from '../utils/supermarketOrder'
 
@@ -103,6 +103,24 @@ export default function ProductsView({
     const m = new Map()
     for (const entry of cart) m.set(entry.product.id, entry.qty)
     return m
+  }, [cart])
+
+  const cartStats = useMemo(() => {
+    let count = 0
+    let total = 0
+    let unpriced = 0
+    for (const entry of cart) {
+      count += 1
+      const p = entry.product?.price
+      if (p === null || p === undefined || Number(p) <= 0) unpriced += 1
+      else total += Number(p) * Number(entry.qty || 0)
+    }
+    return {
+      count,
+      total: Math.round(total * 100) / 100,
+      unpriced,
+      savings: getCartMrpSavings(cart)
+    }
   }, [cart])
 
   const availableCount = useMemo(
@@ -477,6 +495,30 @@ export default function ProductsView({
           </>
         )}
       </div>
+
+      {cartStats.count > 0 && (
+        <div className="products-bag-bar" role="region" aria-label="Shopping bag summary">
+          <div className="pbb-left">
+            <span className="pbb-icon"><ShoppingBag size={18} /></span>
+            <div className="pbb-text">
+              <strong>
+                {cartStats.count} item{cartStats.count === 1 ? '' : 's'} in bag
+                {cartStats.unpriced === 0 ? ` · ₹${cartStats.total.toFixed(0)}` : cartStats.total > 0 ? ` · ₹${cartStats.total.toFixed(0)}+` : ''}
+              </strong>
+              <span>
+                {cartStats.unpriced > 0
+                  ? `${cartStats.unpriced} item(s) awaiting price`
+                  : cartStats.savings > 0
+                    ? `You save ₹${cartStats.savings.toFixed(0)} on MRP · Zero GST`
+                    : 'Ready to order · Zero GST billing'}
+              </span>
+            </div>
+          </div>
+          <button type="button" className="pbb-cta" onClick={() => onGoToKiosk?.(true)}>
+            View Bag &amp; Order <ArrowRight size={15} />
+          </button>
+        </div>
+      )}
     </div>
   )
 }
