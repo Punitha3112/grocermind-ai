@@ -20,6 +20,7 @@ import PaymentQrModal from './components/PaymentQrModal'
 import AdminView from './components/AdminView'
 import MobilePayView from './components/MobilePayView'
 import AuthModal from './components/AuthModal'
+import ProductIcon from './components/ProductIcon'
 import { getDiscountInfo, getCartMrpSavings } from './utils/discounts'
 import './styles/storefront.css'
 
@@ -3024,7 +3025,7 @@ function App() {
                     <div className="chat-bag-chips">
                       {cart.map(({ product, qty }) => (
                         <div key={product.id} className="chat-bag-chip">
-                          <span className="chat-bag-chip-emoji">{product.emoji || '🛒'}</span>
+                          <ProductIcon product={product} size="xs" />
                           <span className="chat-bag-chip-name">{product.name}</span>
                           <span className="chat-bag-chip-price">₹{(Number(product.price) * qty).toFixed(0)}</span>
                           <span className="chat-bag-qty">

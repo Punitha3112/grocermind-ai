@@ -7,6 +7,7 @@ import {
 import BillModal from './BillModal'
 import PaymentQrModal from './PaymentQrModal'
 import { getDiscountInfo, getCartMrpSavings } from '../utils/discounts'
+import ProductIcon, { getProductTheme } from './ProductIcon'
 
 const FESTIVAL_REGEX = /fest|diwali|deepavali|pongal|christmas|xmas|new\s*year|holi|eid|onam|navratri|ugadi|vishu|sankranti|holiday|special|season|mega|celebrat|bonanza/i
 
@@ -403,7 +404,7 @@ export default function KioskView({
               </div>
 
               <div className="kiosk-hero-art" aria-hidden="true">
-                {comboDeal?.emoji || '🛒'}
+                <ProductIcon product={comboDeal || { name: 'Weekly Essentials Bucket', category: 'Combo Meals' }} size="card" />
               </div>
             </div>
 
@@ -496,12 +497,8 @@ export default function KioskView({
 
                   return (
                     <article key={product.id} className={`product-card ${out ? 'is-out' : ''}`}>
-                      <div className={`product-visual ${getVisualClass(product.category)}`}>
-                        {product.imageUrl ? (
-                          <img src={product.imageUrl} alt={product.name} loading="lazy" />
-                        ) : (
-                          <span className="product-emoji">{product.emoji || '🛒'}</span>
-                        )}
+                      <div className={`product-visual ${getProductTheme(product.category).cls}`}>
+                        <ProductIcon product={product} size="card" />
                         {product.badge && <span className="prod-badge-tl">{product.badge}</span>}
                         {disc.hasDiscount && <span className="prod-discount-tr">{disc.percent}% OFF</span>}
                       </div>
@@ -623,7 +620,7 @@ export default function KioskView({
             ) : (
               cart.map(({ product, qty }) => (
                 <div key={product.id} className="cart-row">
-                  <div className="cart-row-emoji">{product.emoji || '🛒'}</div>
+                  <ProductIcon product={product} size="sm" />
                   <div className="cart-row-info">
                     <div className="cart-row-name">{product.name}</div>
                     <div className="cart-row-sub">₹{product.price} / {product.unit}</div>

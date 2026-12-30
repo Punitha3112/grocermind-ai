@@ -3,6 +3,7 @@ import {
   Search, Plus, Minus, ShoppingBag, Package, RefreshCw, X, ArrowRight, Sparkles, Tag, Percent
 } from 'lucide-react'
 import { getDiscountInfo } from '../utils/discounts'
+import ProductIcon, { getProductTheme } from './ProductIcon'
 
 function getVisualClass(category) {
   const c = String(category || '').toLowerCase()
@@ -223,12 +224,8 @@ export default function ProductsView({
 
               return (
                 <article key={product.id} className={`product-card ${out ? 'is-out' : ''}`}>
-                  <div className={`product-visual ${getVisualClass(product.category)}`}>
-                    {product.imageUrl ? (
-                      <img src={product.imageUrl} alt={product.name} loading="lazy" />
-                    ) : (
-                      <span className="product-emoji">{product.emoji || '🛒'}</span>
-                    )}
+                  <div className={`product-visual ${getProductTheme(product.category).cls}`}>
+                    <ProductIcon product={product} size="card" />
                     {product.badge && <span className="prod-badge-tl">{product.badge}</span>}
                     {disc.hasDiscount && <span className="prod-discount-tr">{disc.percent}% OFF</span>}
                   </div>

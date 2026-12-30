@@ -2697,3 +2697,111 @@ textarea {
   gap: 2px;
   word-break: break-word;
 }
+
+/* ---- AESTHETIC REAL VECTOR PRODUCT ICONS ---- */
+.vis-fruit { background: linear-gradient(145deg, rgba(255, 107, 129, 0.24), rgba(255, 179, 71, 0.14)); }
+.vis-oil { background: linear-gradient(145deg, rgba(255, 193, 7, 0.22), rgba(0, 200, 120, 0.12)); }
+.vis-spice { background: linear-gradient(145deg, rgba(255, 112, 67, 0.25), rgba(255, 209, 102, 0.14)); }
+.vis-bev { background: linear-gradient(145deg, rgba(56, 189, 248, 0.24), rgba(0, 255, 136, 0.12)); }
+.vis-coffee { background: linear-gradient(145deg, rgba(180, 125, 75, 0.28), rgba(255, 209, 102, 0.14)); }
+.vis-ready { background: linear-gradient(145deg, rgba(251, 113, 133, 0.22), rgba(255, 160, 80, 0.14)); }
+.vis-dryfruit { background: linear-gradient(145deg, rgba(245, 176, 65, 0.24), rgba(140, 90, 40, 0.18)); }
+.vis-frozen { background: linear-gradient(145deg, rgba(103, 232, 249, 0.26), rgba(99, 102, 241, 0.14)); }
+.vis-home { background: linear-gradient(145deg, rgba(94, 234, 212, 0.24), rgba(56, 189, 248, 0.14)); }
+.vis-care { background: linear-gradient(145deg, rgba(244, 114, 182, 0.24), rgba(192, 132, 252, 0.14)); }
+
+.app.light .vis-fruit { background: linear-gradient(145deg, #ffe5e9, #fff2dc); }
+.app.light .vis-oil { background: linear-gradient(145deg, #fff5cc, #e3fceb); }
+.app.light .vis-spice { background: linear-gradient(145deg, #ffe4d8, #fff3cc); }
+.app.light .vis-bev { background: linear-gradient(145deg, #dff4ff, #e3fcef); }
+.app.light .vis-coffee { background: linear-gradient(145deg, #f3e6d8, #fff3de); }
+.app.light .vis-ready { background: linear-gradient(145deg, #ffe4e9, #ffeedb); }
+.app.light .vis-dryfruit { background: linear-gradient(145deg, #fdefd4, #f5e6d3); }
+.app.light .vis-frozen { background: linear-gradient(145deg, #def9ff, #e7e8ff); }
+.app.light .vis-home { background: linear-gradient(145deg, #dafcf6, #e0f2fe); }
+.app.light .vis-care { background: linear-gradient(145deg, #fce3f0, #f1e6ff); }
+
+.prod-icon-medallion {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 84px;
+  height: 84px;
+}
+.prod-icon-glow {
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--pi-bg) 0%, transparent 72%);
+  filter: blur(8px);
+  pointer-events: none;
+  transition: transform 0.25s ease, opacity 0.25s ease;
+}
+.prod-icon-ring {
+  position: relative;
+  z-index: 1;
+  width: 78px;
+  height: 78px;
+  border-radius: 24px;
+  display: grid;
+  place-items: center;
+  color: var(--pi-accent);
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.03)), var(--pi-bg);
+  border: 1px solid var(--pi-ring);
+  box-shadow:
+    0 12px 26px rgba(0, 0, 0, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.34);
+  backdrop-filter: blur(8px);
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.24s ease;
+}
+.app.light .prod-icon-ring {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.92), rgba(255, 255, 255, 0.62));
+  box-shadow:
+    0 10px 22px rgba(0, 60, 30, 0.12),
+    inset 0 1px 0 #ffffff;
+}
+.prod-icon-ring svg {
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.24));
+}
+.app.light .prod-icon-ring svg {
+  filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.10));
+}
+.product-card:hover .prod-icon-ring {
+  transform: translateY(-4px) scale(1.06);
+  box-shadow:
+    0 16px 32px rgba(0, 0, 0, 0.32),
+    0 0 22px var(--pi-bg),
+    inset 0 1px 0 rgba(255, 255, 255, 0.44);
+}
+.product-card:hover .prod-icon-glow {
+  transform: scale(1.18);
+}
+
+.prod-icon-sm {
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border-radius: 10px;
+  border: 1px solid;
+  display: grid;
+  place-items: center;
+}
+.prod-icon-xs {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  border-radius: 7px;
+  border: 1px solid;
+  display: grid;
+  place-items: center;
+}
+.prod-real-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+@media (max-width: 560px) {
+  .prod-icon-medallion { width: 68px; height: 68px; }
+  .prod-icon-ring { width: 62px; height: 62px; border-radius: 19px; }
+  .prod-icon-ring svg { width: 32px; height: 32px; }
+}

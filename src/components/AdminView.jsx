@@ -7,6 +7,7 @@ import {
 } from 'lucide-react'
 import BillModal from './BillModal'
 import { getDiscountInfo } from '../utils/discounts'
+import ProductIcon, { getProductTheme } from './ProductIcon'
 
 const CATEGORIES = [
   'Combo Meals',
@@ -1067,7 +1068,7 @@ export default function AdminView({
                           <td>
                             <div className="admin-prod-cell">
                               <div className="admin-prod-thumb">
-                                {product.imageUrl ? <img src={product.imageUrl} alt={product.name} /> : (product.emoji || '🛒')}
+                                <ProductIcon product={product} size="sm" />
                               </div>
                               <div>
                                 <div style={{ fontWeight: 700 }}>{product.name}</div>
@@ -1749,12 +1750,8 @@ export default function AdminView({
               <div className="preview-col">
                 <span className="preview-label">Live Kiosk Preview</span>
                 <div className="product-card">
-                  <div className="product-visual vis-combo">
-                    {form.imageUrl ? (
-                      <img src={form.imageUrl} alt="preview" />
-                    ) : (
-                      <span className="product-emoji">{form.emoji || '🛒'}</span>
-                    )}
+                  <div className={`product-visual ${getProductTheme(form.category).cls}`}>
+                    <ProductIcon product={form} size="card" />
                     {form.badge && <span className="prod-badge-tl">{form.badge}</span>}
                     {previewDiscount > 0 && <span className="prod-discount-tr">{previewDiscount}% OFF</span>}
                   </div>
