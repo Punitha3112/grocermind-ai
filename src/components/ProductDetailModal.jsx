@@ -300,7 +300,7 @@ export default function ProductDetailModal({
                   onClick={() => {
                     const qText = validQty > 0 ? `${unitInfo.format(validQty)} of ${product.name}` : product.name
                     onClose()
-                    onAskGrovia?.(`Tell me the price, stock, and discount details for ${qText}.`)
+                    onAskGrovia?.(`Tell me the price, stock, and discount details for ${qText} (${code}).`, product)
                   }}
                 >
                   <Sparkles size={13} /> Ask AI About This

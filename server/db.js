@@ -1181,36 +1181,53 @@ function normalizeSearchText(value) {
         .trim();
 }
 
+const PRODUCT_CACHE_TTL_MS = 30_000;
+let _productCache = null;
+let _productCacheAt = 0;
+
+export function invalidateProductCache() {
+    _productCache = null;
+    _productCacheAt = 0;
+}
+
 export async function listProducts({ search = "", category = "", availableOnly = false, maxPrice = null } = {}) {
     const sql = getSql();
     if (!sql) return [];
-    const rows = await sql`
-        SELECT *
-        FROM products
-        ORDER BY
-            CASE category
-                WHEN 'Fruits' THEN 1
-                WHEN 'Vegetables' THEN 2
-                WHEN 'Rice & Grains' THEN 3
-                WHEN 'Dals & Pulses' THEN 4
-                WHEN 'Oils & Ghee' THEN 5
-                WHEN 'Spices & Masala' THEN 6
-                WHEN 'Dairy Products' THEN 7
-                WHEN 'Bakery' THEN 8
-                WHEN 'Snacks' THEN 9
-                WHEN 'Chocolates' THEN 10
-                WHEN 'Beverages' THEN 11
-                WHEN 'Frozen Foods' THEN 12
-                WHEN 'Ready-to-Cook' THEN 13
-                WHEN 'Personal Care' THEN 14
-                WHEN 'Household Cleaning' THEN 15
-                WHEN 'Baby Care' THEN 16
-                WHEN 'Kitchen Essentials' THEN 17
-                ELSE 99
-            END ASC,
-            COALESCE(product_code, ''),
-            id ASC
-    `;
+    let allProducts;
+    if (_productCache && Date.now() - _productCacheAt < PRODUCT_CACHE_TTL_MS) {
+        allProducts = _productCache;
+    } else {
+        const rows = await sql`
+            SELECT *
+            FROM products
+            ORDER BY
+                CASE category
+                    WHEN 'Fruits' THEN 1
+                    WHEN 'Vegetables' THEN 2
+                    WHEN 'Rice & Grains' THEN 3
+                    WHEN 'Dals & Pulses' THEN 4
+                    WHEN 'Oils & Ghee' THEN 5
+                    WHEN 'Spices & Masala' THEN 6
+                    WHEN 'Dairy Products' THEN 7
+                    WHEN 'Bakery' THEN 8
+                    WHEN 'Snacks' THEN 9
+                    WHEN 'Chocolates' THEN 10
+                    WHEN 'Beverages' THEN 11
+                    WHEN 'Frozen Foods' THEN 12
+                    WHEN 'Ready-to-Cook' THEN 13
+                    WHEN 'Personal Care' THEN 14
+                    WHEN 'Household Cleaning' THEN 15
+                    WHEN 'Baby Care' THEN 16
+                    WHEN 'Kitchen Essentials' THEN 17
+                    ELSE 99
+                END ASC,
+                COALESCE(product_code, ''),
+                id ASC
+        `;
+        allProducts = rows.map(formatProductRow);
+        _productCache = allProducts;
+        _productCacheAt = Date.now();
+    }
     const qRaw = String(search || "").trim().toLowerCase();
     const q = normalizeSearchText(qRaw);
     const cat = String(category || "").trim().toLowerCase();
@@ -1219,8 +1236,7 @@ export async function listProducts({ search = "", category = "", availableOnly =
         .split(/\s+/)
         .filter(t => t.length >= 2 && !SEARCH_STOP_WORDS.has(t));
 
-    const filtered = rows
-        .map(formatProductRow)
+    const filtered = allProducts
         .filter(p => {
             if (availableOnly && (!p.isAvailable || (p.stock !== null && p.stock !== undefined && p.stock <= 0))) return false;
             if (cat && cat !== "all" && p.category.toLowerCase() !== cat) return false;
@@ -1308,6 +1324,7 @@ export async function createProduct(input) {
         )
         RETURNING *
     `;
+    invalidateProductCache();
     return formatProductRow(rows[0]);
 }
 
@@ -1359,6 +1376,7 @@ export async function updateProduct(id, input) {
         WHERE id = ${Number(id)}
         RETURNING *
     `;
+    invalidateProductCache();
     return rows.length ? formatProductRow(rows[0]) : null;
 }
 
@@ -1366,6 +1384,7 @@ export async function deleteProduct(id) {
     const sql = getSql();
     if (!sql) throw new Error("Database not configured.");
     const rows = await sql`DELETE FROM products WHERE id = ${Number(id)} RETURNING id`;
+    invalidateProductCache();
     return rows.length > 0;
 }
 
@@ -1375,6 +1394,7 @@ export async function deleteProductsBulk(ids = []) {
     const cleanIds = ids.map(n => Number(n)).filter(n => Number.isInteger(n) && n > 0);
     if (cleanIds.length === 0) return 0;
     const rows = await sql`DELETE FROM products WHERE id = ANY(${cleanIds}::int[]) RETURNING id`;
+    invalidateProductCache();
     return rows.length;
 }
 
@@ -1455,6 +1475,7 @@ export async function applyBulkDiscount({ ids = [], category = "", applyAll = fa
         `;
     }
 
+    invalidateProductCache();
     return { updatedCount: rows.length, percent: pct };
 }
 
@@ -1711,6 +1732,7 @@ export async function createOrder({ customerName, customerPhone, orderType, paym
         ON CONFLICT (invoice_number) DO NOTHING
     `;
 
+    invalidateProductCache();
     return order;
 }
 

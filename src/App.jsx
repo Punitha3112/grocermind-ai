@@ -1843,6 +1843,45 @@ function App() {
     if (window.innerWidth <= 820) setSidebarOpen(false)
   }
 
+  function handleAskGrovia(prompt, product = null) {
+    handleNavClick('Chat')
+    if (product) {
+      const code = product.productCode || `GM-${String(product.id).padStart(3, '0')}`
+      const hasPrice = product.price !== null && product.price !== undefined && Number(product.price) > 0
+      const hasMrp = hasPrice && product.originalPrice !== null && product.originalPrice !== undefined && Number(product.originalPrice) > Number(product.price)
+      const saveAmt = hasMrp ? Math.round((Number(product.originalPrice) - Number(product.price)) * 100) / 100 : 0
+      const savePct = hasMrp ? Math.round((saveAmt / Number(product.originalPrice)) * 100) : 0
+      const hasStock = product.stock !== null && product.stock !== undefined
+      const stockText = !product.isAvailable || (hasStock && product.stock <= 0)
+        ? 'Out of stock right now'
+        : hasStock
+          ? `${product.stock} ${product.unit || 'units'} available in stock`
+          : 'Available'
+      const lines = [
+        `**${product.name}** (\`${code}\`)`,
+        `- **Category:** ${product.category}${product.subcategory && product.subcategory !== product.category ? ` › ${product.subcategory}` : ''}`
+      ]
+      if (product.brand) lines.push(`- **Brand:** ${product.brand}`)
+      if (product.variant) lines.push(`- **Variant / Flavour:** ${product.variant}`)
+      if (hasPrice) {
+        lines.push(`- **Price:** ₹${Number(product.price).toFixed(product.price % 1 === 0 ? 0 : 2)}${product.unit ? ` / ${product.unit}` : ''}${hasMrp ? ` ~~₹${Number(product.originalPrice).toFixed(0)}~~ (**Save ₹${saveAmt.toFixed(0)} · ${savePct}% OFF!**)` : ''}`)
+      } else {
+        lines.push(`- **Price:** Not set yet`)
+      }
+      lines.push(`- **Stock:** ${stockText}`)
+      lines.push(`- **Billing:** Zero GST`)
+      lines.push('', `Want to buy or add **${product.name}** to your bag? Type **"order 1 ${product.name}"** or **"add ${product.name} to list"**! 🛒`)
+      updateConversation(prev => [
+        ...prev,
+        { sender: 'You', text: prompt, time: formatTime() },
+        { sender: 'Grovia', text: lines.join('\n'), toolsUsed: ['search_store_catalog'], reactions: [], time: formatTime() }
+      ])
+      focusComposer()
+      return
+    }
+    sendMessage(prompt)
+  }
+
   function renderChatRow(chat) {
     const isMenuOpen = menuState?.chatId === chat.id
     return (
@@ -3219,7 +3258,7 @@ function App() {
                 handleNavClick('Order Kiosk')
                 if (openBag) setAutoOpenCartTick(t => t + 1)
               }}
-              onAskGrovia={prompt => { handleNavClick('Chat'); sendMessage(prompt) }}
+              onAskGrovia={handleAskGrovia}
               authUser={authUser}
               showToast={showToast}
             />
@@ -3235,7 +3274,7 @@ function App() {
               onSelectProduct={setSelectedProduct}
               onClearCart={clearCart}
               onOrderPlaced={() => refreshOrders()}
-              onAskGrovia={prompt => { handleNavClick('Chat'); sendMessage(prompt) }}
+              onAskGrovia={handleAskGrovia}
               authUser={authUser}
               autoOpenCartTick={autoOpenCartTick}
               showToast={showToast}
@@ -3460,7 +3499,7 @@ function App() {
           isWishlisted={wishlistIds.includes(selectedProduct.id)}
           onToggleWishlist={toggleWishlist}
           onSetCartQty={setCartItemQty}
-          onAskGrovia={prompt => { handleNavClick('Chat'); sendMessage(prompt) }}
+          onAskGrovia={handleAskGrovia}
           onClose={() => setSelectedProduct(null)}
           showToast={showToast}
         />

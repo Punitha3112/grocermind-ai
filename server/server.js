@@ -380,14 +380,18 @@ async function buildMemoryContext() {
     let recentOrdersSnapshot = "None yet.";
     let activeCouponsSnapshot = "None active.";
     try {
-        const catalog = await listProducts();
+        const [catalog, orders, coupons] = await Promise.all([
+            listProducts(),
+            listOrders(5),
+            listCoupons({ activeOnly: true })
+        ]);
         const catCounts = new Map();
         for (const p of catalog) catCounts.set(p.category, (catCounts.get(p.category) || 0) + 1);
         const catSummary = Array.from(catCounts.entries()).map(([k, v]) => `${k} (${v})`).join(", ");
         const sampleItems = catalog
-            .slice(0, 30)
+            .slice(0, 18)
             .map(p => {
-                const brandPart = p.brand ? `${p.brand} · ` : "";
+                const brandPart = p.brand && !p.name.toLowerCase().startsWith(p.brand.toLowerCase()) ? `${p.brand} · ` : "";
                 const variantPart = p.variant ? ` (${p.variant})` : "";
                 const pricePart = p.price !== null && p.price !== undefined && Number(p.price) > 0
                     ? `₹${p.price}${p.unit ? `/${p.unit}` : ""}`
@@ -396,14 +400,12 @@ async function buildMemoryContext() {
                 return `[${p.productCode || p.id}] ${brandPart}${p.name}${variantPart} [${p.category}]: ${pricePart}${outPart}`;
             })
             .join("\n  ");
-        storeSnapshot = `${catalog.length} live supermarket products across ${catCounts.size} categories: ${catSummary}.\n  Featured sample (ALWAYS call search_store_catalog to look up any of the ${catalog.length} items!):\n  ${sampleItems}`;
-        const orders = await listOrders(5);
+        storeSnapshot = `${catalog.length} live supermarket products across ${catCounts.size} categories: ${catSummary}.\n  Featured sample (call search_store_catalog to look up any of the ${catalog.length} items!):\n  ${sampleItems}`;
         if (orders.length > 0) {
             recentOrdersSnapshot = orders
                 .map(o => `${o.orderCode} (${o.customerName}, ${o.orderType}, ${o.paymentMethod || "UPI"}, ₹${o.total})`)
                 .join("; ");
         }
-        const coupons = await listCoupons({ activeOnly: true });
         if (coupons.length > 0) {
             activeCouponsSnapshot = coupons
                 .map(c => `${c.code}: ${c.discountType === "percent" ? `${c.discountValue}% OFF` : `₹${c.discountValue} OFF`} (min ₹${c.minOrder}${c.maxDiscount ? `, max ₹${c.maxDiscount}` : ""})${c.description ? ` — ${c.description}` : ""}`)
@@ -1203,8 +1205,40 @@ function isSimpleGreeting(message) {
     ].includes(cleaned);
 }
 
+const GROCERY_FAST_PATH_RE = /\b(buy|order|purchase|book|checkout|place\s+order|add\s+to|cart|bag|list|shopping|pantry|budget|price|cost|rate|how\s+much|stock|available|offer|discount|coupon|deal|bill|invoice|pay|upi|cod|cash\s+on\s+delivery|pay\s+on\s+delivery|details|info|recipe|meal|cook|grocery|groceries|supermarket|store|kiosk|combo|gm-\d+|₹|rs\.?|inr|kg|gm|gms|litre|liter|pack|dozen|fruit|fruits|veg|veggies|vegetable|vegetables|rice|dal|pulse|oil|ghee|spice|masala|dairy|milk|curd|paneer|cheese|butter|egg|eggs|bread|cake|biscuit|biscuits|chips|snack|snacks|chocolate|chocolates|beverage|juice|tea|coffee|frozen|maggi|pasta|noodle|noodles|dosa|idli|soap|shampoo|conditioner|toothpaste|face\s*wash|detergent|dishwash|floor\s*cleaner|fabric\s*softener|baby|diaper|kitchen|foil|tissue|lays|lay's|bingo|uncle\s*chipps|pringles|too\s*yumm|parle|monaco|britannia|sunfeast|oreo|unibic|mcvitie|cadbury|dairy\s*milk|silk|kitkat|kit\s*kat|nestle|nestlé|amul|ferrero|kinder|raffaello|apple|banana|mango|orange|tomato|potato|onion|carrot)\b/i;
+
+function buildProductInfoReply(p) {
+    const code = p.productCode || `GM-${String(p.id).padStart(3, "0")}`;
+    const hasPrice = p.price !== null && p.price !== undefined && Number(p.price) > 0;
+    const hasMrp = hasPrice && p.originalPrice !== null && p.originalPrice !== undefined && Number(p.originalPrice) > Number(p.price);
+    const saveAmt = hasMrp ? Math.round((Number(p.originalPrice) - Number(p.price)) * 100) / 100 : 0;
+    const savePct = hasMrp ? Math.round((saveAmt / Number(p.originalPrice)) * 100) : 0;
+    const hasStock = p.stock !== null && p.stock !== undefined;
+    const stockLine = !p.isAvailable || (hasStock && p.stock <= 0)
+        ? "Out of stock right now"
+        : hasStock
+            ? `${p.stock} ${p.unit || "units"} available in stock`
+            : "Available";
+    const lines = [
+        `**${p.name}** (\`${code}\`)`,
+        `- **Category:** ${p.category}${p.subcategory && p.subcategory !== p.category ? ` › ${p.subcategory}` : ""}`
+    ];
+    if (p.brand) lines.push(`- **Brand:** ${p.brand}`);
+    if (p.variant) lines.push(`- **Variant / Flavour:** ${p.variant}`);
+    if (hasPrice) {
+        lines.push(`- **Price:** ₹${Number(p.price).toFixed(p.price % 1 === 0 ? 0 : 2)}${p.unit ? ` / ${p.unit}` : ""}${hasMrp ? ` ~~₹${Number(p.originalPrice).toFixed(0)}~~ (**Save ₹${saveAmt.toFixed(0)} · ${savePct}% OFF!**)` : ""}`);
+    } else {
+        lines.push(`- **Price:** Not set yet`);
+    }
+    lines.push(`- **Stock:** ${stockLine}`);
+    lines.push(`- **Billing:** Zero GST`);
+    lines.push("", `Want to buy or add **${p.name}** to your bag? Just say **"order 1 ${p.name}"** or **"add ${p.name} to list"**! 🛒`);
+    return lines.join("\n");
+}
+
 async function classifyTopic(message, history) {
     if (isSimpleGreeting(message)) return "GROCERY";
+    if (GROCERY_FAST_PATH_RE.test(message)) return "GROCERY";
     const recentContext = history.slice(-6).map(item => `${item.role}: ${item.content}`).join("\n");
 
     const response = await createCompletionWithFallback({
@@ -1223,7 +1257,7 @@ Output EXACTLY ONE WORD: OTHER or GROCERY.
             }
         ],
         temperature: 0,
-        max_completion_tokens: 256
+        max_completion_tokens: 64
     }, false);
 
     const raw = cleanModelText(response.choices[0]?.message?.content);
@@ -1266,6 +1300,8 @@ ${hasFixedNotice
 
 async function runGroceryAgent({ userText, validHistory, selectedMode, selectedLang }) {
     const effort = pickReasoningEffort(userText, selectedMode);
+    const isComplexPlan = selectedMode === "Smart Planner" || selectedMode === "Meal Planner" || /7-day|weekly\s+plan|month\s+plan|compare\s+prices|full\s+diet/i.test(userText);
+    const preferSmart = isComplexPlan;
     const memoryContext = await buildMemoryContext();
     const messages = [
         {
@@ -1288,13 +1324,13 @@ async function runGroceryAgent({ userText, validHistory, selectedMode, selectedL
         let response;
         try {
             response = await createCompletionWithFallback({
-                reasoning_effort: effort,
+                reasoning_effort: preferSmart ? effort : "low",
                 messages,
                 tools: GROVIA_TOOLS,
                 tool_choice: "auto",
-                temperature: 0.72,
-                max_completion_tokens: 3200
-            }, true);
+                temperature: preferSmart ? 0.65 : 0.45,
+                max_completion_tokens: preferSmart ? 2600 : 1200
+            }, preferSmart);
         } catch (err) {
             const errCode = err?.error?.error?.code || err?.error?.code;
             const failedGen = err?.error?.error?.failed_generation || err?.error?.failed_generation;
@@ -1342,7 +1378,7 @@ async function runGroceryAgent({ userText, validHistory, selectedMode, selectedL
             tool_calls: toolCalls
         });
 
-        for (const call of toolCalls) {
+        const toolResults = await Promise.all(toolCalls.map(async (call) => {
             const fnName = call.function?.name;
             let parsedArgs = {};
             try {
@@ -1353,12 +1389,13 @@ async function runGroceryAgent({ userText, validHistory, selectedMode, selectedL
             console.log(`  Tool -> ${fnName}(${JSON.stringify(parsedArgs)})`);
             const result = await executeTool(fnName, parsedArgs, sideEffects);
             if (fnName) toolsUsed.push(fnName);
-            messages.push({
+            return {
                 role: "tool",
                 tool_call_id: call.id,
                 content: JSON.stringify(result)
-            });
-        }
+            };
+        }));
+        messages.push(...toolResults);
     }
 
     return {
@@ -1843,6 +1880,25 @@ app.post(["/chat", "/api/chat"], async (req, res) => {
                 .slice(-12)
                 .map(m => ({ role: m.role, content: m.content }))
             : [];
+
+        // Ultra-fast zero-LLM answer when asking for details about a specific product code (e.g. GM-164)
+        const infoCodeMatch = userText.match(/\b(GM-\d{3,4})\b/i);
+        if (infoCodeMatch && /\b(detail|info|about|price|cost|rate|stock|discount|spec)\b/i.test(userText) && !/\b(order|buy|purchase|add\s+to|place\s+order|pay)\b/i.test(userText)) {
+            const found = await findBestCatalogProduct(infoCodeMatch[1]);
+            if (found) {
+                return res.json({
+                    ok: true,
+                    topic: "GROCERY",
+                    reply: buildProductInfoReply(found),
+                    toolsUsed: ["search_store_catalog"],
+                    placedOrders: [],
+                    paymentSessions: [],
+                    cartAdditions: [],
+                    modelUsed: "instant-catalog",
+                    memorySummary: getMemorySummary()
+                });
+            }
+        }
 
         const topic = await classifyTopic(userText, validHistory);
         if (topic === "OTHER") {

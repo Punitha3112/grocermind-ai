@@ -456,7 +456,12 @@ export default function ProductsView({
                         <button
                           type="button"
                           className="ask-ai-link-btn"
-                          onClick={() => onAskGrovia(`Tell me details about ${product.brand ? `${product.brand} ` : ''}${product.name} (${code}).`)}
+                          onClick={() => {
+                            const displayName = product.brand && !product.name.toLowerCase().startsWith(product.brand.toLowerCase())
+                              ? `${product.brand} ${product.name}`
+                              : product.name
+                            onAskGrovia(`Tell me details about ${displayName} (${code}).`, product)
+                          }}
                         >
                           <Search size={12} /> Ask Info
                         </button>
