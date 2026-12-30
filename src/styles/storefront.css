@@ -3137,6 +3137,84 @@ textarea {
     padding-right: 0;
   }
 }
+
+/* ---- SUPERMARKET COLLECTIONS, WISHLIST, BRAND & RATINGS ---- */
+.collection-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-bottom: 10px;
+}
+.collection-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 99px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+.app.light .collection-pill {
+  background: rgba(255, 255, 255, 0.78);
+}
+.collection-pill:hover {
+  border-color: var(--green);
+  color: var(--text);
+}
+.collection-pill.active {
+  border-color: var(--gold);
+  background: var(--gold-soft);
+  color: var(--gold);
+}
+.app.light .collection-pill.active {
+  color: #8a5a00;
+}
+.wish-btn {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  z-index: 3;
+  width: 30px;
+  height: 30px;
+  border-radius: 99px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(2, 16, 9, 0.56);
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+  transition: transform 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+.wish-btn:hover {
+  transform: scale(1.1);
+}
+.wish-btn.active {
+  background: rgba(251, 113, 133, 0.92);
+  border-color: #fb7185;
+  color: #ffffff;
+}
+.prod-rating-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px;
+  border-radius: 99px;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #241400;
+  background: #ffd166;
+  white-space: nowrap;
+}
+.prod-rating-chip small {
+  font-weight: 600;
+  opacity: 0.78;
+}
 @media (max-width: 560px) {
   .prod-icon-medallion { width: 68px; height: 68px; }
   .prod-icon-ring { width: 62px; height: 62px; border-radius: 19px; }

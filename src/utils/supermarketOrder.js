@@ -20,6 +20,14 @@ export const SUPERMARKET_AISLE_ORDER = [
   'Household & Cleaning',
   'Household & Care',
   'Personal Care & Wellness',
+  'Baby Care',
+  'Pet Care',
+  'Kitchen & Home Essentials',
+  'Pooja Essentials',
+  'Stationery',
+  'Electronics & Accessories',
+  'Organic Products',
+  'Imported & Gourmet Foods',
   'Combo Meals'
 ]
 

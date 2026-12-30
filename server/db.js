@@ -782,6 +782,12 @@ function formatProductRow(row) {
         imageUrl: row.image_url || "",
         description: row.description || "",
         badge: row.badge || "",
+        brand: row.brand || "GrocerMind Fresh",
+        subcategory: row.subcategory || "",
+        rating: row.rating !== null && row.rating !== undefined ? Number(row.rating) : 4.5,
+        reviewCount: Number(row.review_count || 0),
+        isBestseller: Boolean(row.is_bestseller),
+        isNewArrival: Boolean(row.is_new_arrival),
         isFeatured: Boolean(row.is_featured),
         isAvailable: Boolean(row.is_available),
         createdAt: row.created_at,
@@ -887,12 +893,26 @@ export async function initDb() {
             image_url TEXT DEFAULT '',
             description TEXT DEFAULT '',
             badge TEXT DEFAULT '',
+            brand TEXT DEFAULT 'GrocerMind Fresh',
+            subcategory TEXT DEFAULT '',
+            rating NUMERIC(2, 1) DEFAULT 4.5,
+            review_count INTEGER DEFAULT 0,
+            is_bestseller BOOLEAN NOT NULL DEFAULT FALSE,
+            is_new_arrival BOOLEAN NOT NULL DEFAULT FALSE,
             is_featured BOOLEAN NOT NULL DEFAULT FALSE,
             is_available BOOLEAN NOT NULL DEFAULT TRUE,
             created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
             updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
     `;
+
+    // Safe migrations for richer Indian supermarket catalog metadata
+    await sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS brand TEXT DEFAULT 'GrocerMind Fresh'`;
+    await sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS subcategory TEXT DEFAULT ''`;
+    await sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS rating NUMERIC(2, 1) DEFAULT 4.5`;
+    await sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS review_count INTEGER DEFAULT 0`;
+    await sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS is_bestseller BOOLEAN NOT NULL DEFAULT FALSE`;
+    await sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS is_new_arrival BOOLEAN NOT NULL DEFAULT FALSE`;
 
     await sql`
         CREATE TABLE IF NOT EXISTS customer_users (
@@ -1170,6 +1190,14 @@ export async function listProducts({ search = "", category = "", availableOnly =
                 WHEN 'Household & Cleaning' THEN 18
                 WHEN 'Household & Care' THEN 19
                 WHEN 'Personal Care & Wellness' THEN 20
+                WHEN 'Baby Care' THEN 21
+                WHEN 'Pet Care' THEN 22
+                WHEN 'Kitchen & Home Essentials' THEN 23
+                WHEN 'Pooja Essentials' THEN 24
+                WHEN 'Stationery' THEN 25
+                WHEN 'Electronics & Accessories' THEN 26
+                WHEN 'Organic Products' THEN 27
+                WHEN 'Imported & Gourmet Foods' THEN 28
                 ELSE 99
             END ASC,
             name ASC,

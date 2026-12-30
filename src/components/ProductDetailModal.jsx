@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react'
-import { X, Plus, Minus, ShoppingBag, Sparkles, Check, Trash2 } from 'lucide-react'
+import { X, Plus, Minus, ShoppingBag, Sparkles, Check, Trash2, Heart, Star } from 'lucide-react'
 import ProductIcon, { getProductTheme } from './ProductIcon'
 import { getDiscountInfo } from '../utils/discounts'
 
@@ -53,6 +53,8 @@ function detectUnitMode(unit = '') {
 export default function ProductDetailModal({
   product,
   inCartQty = 0,
+  isWishlisted = false,
+  onToggleWishlist,
   onSetCartQty,
   onAskGrovia,
   onClose,
@@ -134,13 +136,19 @@ export default function ProductDetailModal({
 
           <div className="pd-info">
             <div className="prod-meta-row" style={{ marginBottom: 6 }}>
-              <span className="prod-cat">{product.category}</span>
-              <span className={`prod-stock-pill ${out ? 'out' : maxStock <= 12 ? 'low' : ''}`}>
-                {out ? 'Out of stock' : maxStock <= 12 ? `Only ${maxStock} left` : `${maxStock} in stock`}
+              <span className="prod-cat">{product.brand || product.category} · {product.subcategory || product.category}</span>
+              <span className="prod-rating-chip">
+                <Star size={10} fill="currentColor" /> {Number(product.rating || 4.5).toFixed(1)}
+                <small>({product.reviewCount || 42} reviews)</small>
               </span>
             </div>
 
             <h3 className="pd-title">{product.name}</h3>
+            <div style={{ marginTop: 4 }}>
+              <span className={`prod-stock-pill ${out ? 'out' : maxStock <= 12 ? 'low' : ''}`}>
+                {out ? 'Out of stock' : maxStock <= 12 ? `Only ${maxStock} left` : `${maxStock} in stock`}
+              </span>
+            </div>
             <p className="pd-desc">
               {product.description || `Fresh supermarket ${product.category.toLowerCase()} quality.`}
             </p>
@@ -251,6 +259,14 @@ export default function ProductDetailModal({
               </button>
 
               <div className="pd-sub-actions">
+                <button
+                  type="button"
+                  className="sf-btn-secondary"
+                  style={{ height: 36, fontSize: 12, padding: '0 12px', color: isWishlisted ? '#fb7185' : undefined, borderColor: isWishlisted ? 'rgba(251,113,133,0.48)' : undefined }}
+                  onClick={() => onToggleWishlist?.(product.id)}
+                >
+                  <Heart size={13} fill={isWishlisted ? 'currentColor' : 'none'} /> {isWishlisted ? 'Saved' : 'Wishlist'}
+                </button>
                 <button
                   type="button"
                   className="sf-btn-secondary"

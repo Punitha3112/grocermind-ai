@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect } from 'react'
 import {
-  Search, Plus, Minus, ShoppingBag, Package, RefreshCw, X, ArrowRight, Sparkles, Tag, Percent
+  Search, Plus, Minus, ShoppingBag, Package, RefreshCw, X, ArrowRight, Sparkles, Tag, Percent, Heart, Star, Flame
 } from 'lucide-react'
 import { getDiscountInfo } from '../utils/discounts'
 import ProductIcon, { getProductTheme } from './ProductIcon'
@@ -25,20 +25,44 @@ export default function ProductsView({
   onAddToCart,
   onUpdateQty,
   onSelectProduct,
+  wishlistIds = [],
+  onToggleWishlist,
   onGoToKiosk,
   onAskGrovia,
   showToast
 }) {
   const [search, setSearch] = useState('')
   const [category, setCategory] = useState('All')
+  const [collection, setCollection] = useState('all') // 'all' | 'bestsellers' | 'new' | 'toprated' | 'wishlist'
+  const [brandFilter, setBrandFilter] = useState('All')
+  const [priceBand, setPriceBand] = useState('all') // 'all' | 'u100' | '100-300' | '300p'
+  const [minRating, setMinRating] = useState(0)
   const [onlyInStock, setOnlyInStock] = useState(false)
   const [onlyDiscounted, setOnlyDiscounted] = useState(false)
   const [sortBy, setSortBy] = useState('aisle')
   const [visibleCount, setVisibleCount] = useState(48)
 
+  const wishlistSet = useMemo(() => new Set(wishlistIds), [wishlistIds])
+
+  const brands = useMemo(() => {
+    const s = new Set()
+    for (const p of products) if (p.brand) s.add(p.brand)
+    return ['All', ...Array.from(s).sort((a, b) => a.localeCompare(b))]
+  }, [products])
+
+  const colCounts = useMemo(() => {
+    let best = 0, fresh = 0, top = 0
+    for (const p of products) {
+      if (p.isBestseller) best++
+      if (p.isNewArrival) fresh++
+      if (Number(p.rating || 0) >= 4.5) top++
+    }
+    return { best, fresh, top, wish: wishlistIds.length }
+  }, [products, wishlistIds.length])
+
   useEffect(() => {
     setVisibleCount(48)
-  }, [search, category, onlyInStock, onlyDiscounted, sortBy])
+  }, [search, category, collection, brandFilter, priceBand, minRating, onlyInStock, onlyDiscounted, sortBy])
 
   const categories = useMemo(() => {
     const counts = new Map()
@@ -84,13 +108,31 @@ export default function ProductsView({
     const q = search.trim().toLowerCase()
     const list = products.filter(p => {
       if (category !== 'All' && p.category !== category) return false
+      if (collection === 'bestsellers' && !p.isBestseller) return false
+      if (collection === 'new' && !p.isNewArrival) return false
+      if (collection === 'toprated' && Number(p.rating || 0) < 4.5) return false
+      if (collection === 'wishlist' && !wishlistSet.has(p.id)) return false
+      if (brandFilter !== 'All' && p.brand !== brandFilter) return false
+      if (minRating > 0 && Number(p.rating || 0) < minRating) return false
+      if (priceBand === 'u100' && p.price >= 100) return false
+      if (priceBand === '100-300' && (p.price < 100 || p.price > 300)) return false
+      if (priceBand === '300p' && p.price <= 300) return false
       if (onlyInStock && (!p.isAvailable || p.stock <= 0)) return false
       if (onlyDiscounted && !getDiscountInfo(p).hasDiscount) return false
       if (q) {
-        return `${p.name} ${p.category} ${p.description} ${p.badge}`.toLowerCase().includes(q)
+        return `${p.name} ${p.brand || ''} ${p.category} ${p.subcategory || ''} ${p.description} ${p.badge}`.toLowerCase().includes(q)
       }
       return true
     })
+    if (sortBy === 'bestsellers') {
+      return [...list].sort((a, b) => (b.isBestseller ? 1 : 0) - (a.isBestseller ? 1 : 0) || (b.reviewCount || 0) - (a.reviewCount || 0))
+    }
+    if (sortBy === 'rating-desc') {
+      return [...list].sort((a, b) => Number(b.rating || 0) - Number(a.rating || 0) || (b.reviewCount || 0) - (a.reviewCount || 0))
+    }
+    if (sortBy === 'newest') {
+      return [...list].sort((a, b) => (b.isNewArrival ? 1 : 0) - (a.isNewArrival ? 1 : 0) || Number(b.id) - Number(a.id))
+    }
     if (sortBy === 'discount-desc') {
       return [...list].sort((a, b) => getDiscountInfo(b).percent - getDiscountInfo(a).percent || getDiscountInfo(b).savings - getDiscountInfo(a).savings)
     }
@@ -98,7 +140,7 @@ export default function ProductsView({
     if (sortBy === 'price-desc') return [...list].sort((a, b) => b.price - a.price)
     if (sortBy === 'name') return [...list].sort((a, b) => a.name.localeCompare(b.name))
     return sortProductsSupermarket(list)
-  }, [products, category, onlyInStock, onlyDiscounted, search, sortBy])
+  }, [products, category, collection, brandFilter, priceBand, minRating, onlyInStock, onlyDiscounted, search, sortBy, wishlistSet])
 
   const bagCount = useMemo(() => cart.reduce((s, item) => s + (item.qty > 0 ? 1 : 0), 0), [cart])
 
@@ -160,10 +202,27 @@ export default function ProductsView({
           </div>
           <select className="sf-select" value={sortBy} onChange={e => setSortBy(e.target.value)}>
             <option value="aisle">Sort: Supermarket Aisles</option>
+            <option value="bestsellers">Best Sellers</option>
+            <option value="rating-desc">Highest Rated</option>
+            <option value="newest">Newest Arrivals</option>
             <option value="discount-desc">Biggest Discount</option>
             <option value="price-asc">Price: Low → High</option>
             <option value="price-desc">Price: High → Low</option>
             <option value="name">Name: A → Z</option>
+          </select>
+          <select className="sf-select" value={brandFilter} onChange={e => setBrandFilter(e.target.value)} aria-label="Filter by brand">
+            {brands.map(b => <option key={b} value={b}>{b === 'All' ? 'All Brands' : b}</option>)}
+          </select>
+          <select className="sf-select" value={priceBand} onChange={e => setPriceBand(e.target.value)} aria-label="Filter by price">
+            <option value="all">All Prices</option>
+            <option value="u100">Under ₹100</option>
+            <option value="100-300">₹100 – ₹300</option>
+            <option value="300p">₹300+</option>
+          </select>
+          <select className="sf-select" value={String(minRating)} onChange={e => setMinRating(Number(e.target.value))} aria-label="Filter by rating">
+            <option value="0">All Ratings</option>
+            <option value="4.5">4.5★ &amp; up</option>
+            <option value="4">4.0★ &amp; up</option>
           </select>
           <button
             type="button"
@@ -190,6 +249,30 @@ export default function ProductsView({
           </button>
         </div>
 
+        <div className="collection-row">
+          {[
+            { id: 'all', label: 'All Products', icon: Package, count: products.length },
+            { id: 'bestsellers', label: 'Best Sellers', icon: Flame, count: colCounts.best },
+            { id: 'new', label: 'New Arrivals', icon: Sparkles, count: colCounts.fresh },
+            { id: 'toprated', label: 'Top Rated 4.5★', icon: Star, count: colCounts.top },
+            { id: 'wishlist', label: 'Wishlist', icon: Heart, count: colCounts.wish }
+          ].map(item => {
+            const Icon = item.icon
+            return (
+              <button
+                key={item.id}
+                type="button"
+                className={`collection-pill ${collection === item.id ? 'active' : ''}`}
+                onClick={() => setCollection(item.id)}
+              >
+                <Icon size={13} />
+                <span>{item.label}</span>
+                <span className="sf-cat-count">{item.count}</span>
+              </button>
+            )
+          })}
+        </div>
+
         <div className="sf-pill-row">
           {categories.map(cat => (
             <button
@@ -214,7 +297,7 @@ export default function ProductsView({
             <Search size={30} style={{ color: 'var(--muted)' }} />
             <h3>No products match</h3>
             <p>Try clearing your search or category filter.</p>
-            <button type="button" className="sf-btn-secondary" onClick={() => { setSearch(''); setCategory('All'); setOnlyInStock(false); setOnlyDiscounted(false); setSortBy('aisle') }}>
+            <button type="button" className="sf-btn-secondary" onClick={() => { setSearch(''); setCategory('All'); setCollection('all'); setBrandFilter('All'); setPriceBand('all'); setMinRating(0); setOnlyInStock(false); setOnlyDiscounted(false); setSortBy('aisle') }}>
               Reset Filters
             </button>
           </div>
@@ -236,17 +319,40 @@ export default function ProductsView({
                 >
                   <div className={`product-visual ${getProductTheme(product.category).cls}`}>
                     <ProductIcon product={product} size="card" />
-                    {product.badge && <span className="prod-badge-tl">{product.badge}</span>}
+                    {(product.isBestseller || product.isNewArrival || product.badge) && (
+                      <span className="prod-badge-tl">
+                        {product.isBestseller ? 'Bestseller' : product.isNewArrival ? 'New' : product.badge}
+                      </span>
+                    )}
                     {disc.hasDiscount && <span className="prod-discount-tr">{disc.percent}% OFF</span>}
+                    <button
+                      type="button"
+                      className={`wish-btn ${wishlistSet.has(product.id) ? 'active' : ''}`}
+                      onClick={e => {
+                        e.stopPropagation()
+                        onToggleWishlist?.(product.id)
+                      }}
+                      aria-label={wishlistSet.has(product.id) ? 'Remove from wishlist' : 'Add to wishlist'}
+                      title={wishlistSet.has(product.id) ? 'Saved in wishlist' : 'Save to wishlist'}
+                    >
+                      <Heart size={14} fill={wishlistSet.has(product.id) ? 'currentColor' : 'none'} />
+                    </button>
                   </div>
                   <div className="product-body">
                     <div className="prod-meta-row">
-                      <span className="prod-cat">{product.category}</span>
-                      <span className={`prod-stock-pill ${out ? 'out' : low ? 'low' : ''}`}>
-                        {out ? 'Out of stock' : low ? `Only ${product.stock} left` : `${product.stock} available`}
+                      <span className="prod-cat">{product.brand || product.category}</span>
+                      <span className="prod-rating-chip">
+                        <Star size={10} fill="currentColor" /> {Number(product.rating || 4.5).toFixed(1)}
+                        <small>({product.reviewCount || 42})</small>
                       </span>
                     </div>
                     <h3 className="product-name">{product.name}</h3>
+                    <div className="prod-meta-row" style={{ marginBottom: 4 }}>
+                      <span style={{ fontSize: 10.5, color: 'var(--muted)' }}>{getCategoryDisplayLabel(product.category)}</span>
+                      <span className={`prod-stock-pill ${out ? 'out' : low ? 'low' : ''}`}>
+                        {out ? 'Out of stock' : low ? `Only ${product.stock} left` : `${product.stock} in stock`}
+                      </span>
+                    </div>
                     <p className="product-desc">{product.description || `Fresh ${product.category.toLowerCase()} item`}</p>
                     <div className="product-footer" onClick={e => e.stopPropagation()}>
                       <div className="price-stack">

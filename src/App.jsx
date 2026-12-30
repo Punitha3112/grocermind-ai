@@ -795,6 +795,19 @@ function App() {
   const [authModalMode, setAuthModalMode] = useState('register')
   const [showAccountMenu, setShowAccountMenu] = useState(false)
   const [selectedProduct, setSelectedProduct] = useState(null)
+  const [wishlistIds, setWishlistIds] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('grovia-wishlist') || '[]') } catch { return [] }
+  })
+
+  function toggleWishlist(productId) {
+    setWishlistIds(prev => {
+      const exists = prev.includes(productId)
+      const next = exists ? prev.filter(id => id !== productId) : [...prev, productId]
+      try { localStorage.setItem('grovia-wishlist', JSON.stringify(next)) } catch { /* ignore */ }
+      showToast(exists ? 'Removed from wishlist' : 'Saved to wishlist ♥')
+      return next
+    })
+  }
 
   const [menuState, setMenuState] = useState(null)
   const [showProjectSub, setShowProjectSub] = useState(false)
@@ -3178,6 +3191,8 @@ function App() {
               onAddToCart={addToCart}
               onUpdateQty={updateCartQty}
               onSelectProduct={setSelectedProduct}
+              wishlistIds={wishlistIds}
+              onToggleWishlist={toggleWishlist}
               onGoToKiosk={() => handleNavClick('Order Kiosk')}
               onAskGrovia={prompt => { handleNavClick('Chat'); sendMessage(prompt) }}
               authUser={authUser}
@@ -3416,6 +3431,8 @@ function App() {
         <ProductDetailModal
           product={selectedProduct}
           inCartQty={cart.find(i => i.product.id === selectedProduct.id)?.qty || 0}
+          isWishlisted={wishlistIds.includes(selectedProduct.id)}
+          onToggleWishlist={toggleWishlist}
           onSetCartQty={setCartItemQty}
           onAskGrovia={prompt => { handleNavClick('Chat'); sendMessage(prompt) }}
           onClose={() => setSelectedProduct(null)}
