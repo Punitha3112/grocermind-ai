@@ -1,6 +1,8 @@
+import { useState, useEffect } from 'react'
 import { Package } from 'lucide-react'
+import productImageMap from '../data/productImages.json'
 
-const THEME_MAP = {
+const DEPT_FALLBACK = {
   combo: { cls: 'vis-combo', img: '/products/combos.jpg' },
   veg: { cls: 'vis-produce', img: '/products/vegetables.jpg' },
   fruit: { cls: 'vis-fruit', img: '/products/fruits.jpg' },
@@ -20,7 +22,9 @@ const THEME_MAP = {
   care: { cls: 'vis-care', img: '/products/personalcare.jpg' }
 }
 
-function getThemeKey(product) {
+const SORTED_IMAGE_KEYS = Object.keys(productImageMap).sort((a, b) => b.length - a.length)
+
+function getDeptKey(product) {
   const name = String(product?.name || '').toLowerCase()
   const cat = String(product?.category || '').toLowerCase()
 
@@ -46,24 +50,41 @@ function getThemeKey(product) {
     if (/coffee|tea|chai/.test(name)) return 'coffee'
     return 'snack'
   }
-  return 'combos' in THEME_MAP ? 'combo' : 'veg'
+  return 'combo'
 }
 
 export function getProductTheme(category) {
-  return THEME_MAP[getThemeKey({ category })] || THEME_MAP.veg
+  return DEPT_FALLBACK[getDeptKey({ category })] || DEPT_FALLBACK.veg
 }
 
 export function getProductImageSrc(product) {
   if (product?.imageUrl) return product.imageUrl
-  const key = getThemeKey(product)
-  return (THEME_MAP[key] || THEME_MAP.veg).img
+  const name = String(product?.name || '').toLowerCase()
+  if (name) {
+    // Match exact/longest specific grocery item keyword (e.g., "carrot" -> carrots.jpg, "tomato" -> tomatoes.jpg)
+    for (const key of SORTED_IMAGE_KEYS) {
+      if (name.includes(key)) return productImageMap[key]
+    }
+  }
+  return (DEPT_FALLBACK[getDeptKey(product)] || DEPT_FALLBACK.veg).img
 }
 
 export default function ProductIcon({ product, size = 'card' }) {
-  const src = getProductImageSrc(product)
+  const fallbackSrc = (DEPT_FALLBACK[getDeptKey(product)] || DEPT_FALLBACK.veg).img
+  const primarySrc = getProductImageSrc(product)
+  const [imgSrc, setImgSrc] = useState(primarySrc)
+
+  useEffect(() => {
+    setImgSrc(primarySrc)
+  }, [primarySrc])
+
   const alt = product?.name || product?.category || 'Grocery product'
 
-  if (!src) {
+  const handleError = () => {
+    if (imgSrc !== fallbackSrc) setImgSrc(fallbackSrc)
+  }
+
+  if (!imgSrc) {
     return (
       <span className={size === 'card' ? 'prod-fallback-box' : 'prod-icon-sm'}>
         <Package size={size === 'xs' ? 12 : size === 'sm' ? 16 : 28} />
@@ -72,16 +93,16 @@ export default function ProductIcon({ product, size = 'card' }) {
   }
 
   if (size === 'sm') {
-    return <img src={src} alt={alt} loading="lazy" className="prod-thumb-sm" />
+    return <img src={imgSrc} alt={alt} loading="lazy" referrerPolicy="no-referrer" onError={handleError} className="prod-thumb-sm" />
   }
 
   if (size === 'xs') {
-    return <img src={src} alt={alt} loading="lazy" className="prod-thumb-xs" />
+    return <img src={imgSrc} alt={alt} loading="lazy" referrerPolicy="no-referrer" onError={handleError} className="prod-thumb-xs" />
   }
 
   return (
     <>
-      <img src={src} alt={alt} loading="lazy" className="prod-photo-img" />
+      <img src={imgSrc} alt={alt} loading="lazy" referrerPolicy="no-referrer" onError={handleError} className="prod-photo-img" />
       <div className="prod-photo-scrim" aria-hidden="true" />
     </>
   )
