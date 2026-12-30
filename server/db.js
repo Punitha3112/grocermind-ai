@@ -812,8 +812,6 @@ function formatOrderRow(row) {
         discountAmount: Number(row.discount_amount || 0),
         items: Array.isArray(row.items) ? row.items : [],
         subtotal: Number(row.subtotal),
-        cgst: row.cgst !== undefined && row.cgst !== null ? Number(row.cgst) : Math.round((tax / 2) * 100) / 100,
-        sgst: row.sgst !== undefined && row.sgst !== null ? Number(row.sgst) : Math.round((tax / 2) * 100) / 100,
         tax,
         total: Number(row.total),
         status: row.status,
@@ -946,8 +944,6 @@ export async function initDb() {
             discount_amount NUMERIC(10, 2) NOT NULL DEFAULT 0,
             items JSONB NOT NULL DEFAULT '[]'::jsonb,
             subtotal NUMERIC(10, 2) NOT NULL,
-            cgst NUMERIC(10, 2) NOT NULL DEFAULT 0,
-            sgst NUMERIC(10, 2) NOT NULL DEFAULT 0,
             tax NUMERIC(10, 2) NOT NULL DEFAULT 0,
             total NUMERIC(10, 2) NOT NULL,
             status TEXT NOT NULL DEFAULT 'Recorded',
@@ -962,8 +958,8 @@ export async function initDb() {
     await sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS payment_method TEXT NOT NULL DEFAULT 'UPI'`;
     await sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS coupon_code TEXT DEFAULT ''`;
     await sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS discount_amount NUMERIC(10, 2) NOT NULL DEFAULT 0`;
-    await sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS cgst NUMERIC(10, 2) NOT NULL DEFAULT 0`;
-    await sql`ALTER TABLE orders ADD COLUMN IF NOT EXISTS sgst NUMERIC(10, 2) NOT NULL DEFAULT 0`;
+    await sql`ALTER TABLE orders DROP COLUMN IF EXISTS cgst`;
+    await sql`ALTER TABLE orders DROP COLUMN IF EXISTS sgst`;
 
     await sql`
         CREATE TABLE IF NOT EXISTS coupons (
@@ -990,12 +986,12 @@ export async function initDb() {
             payment_method TEXT NOT NULL DEFAULT 'UPI',
             subtotal NUMERIC(10, 2) NOT NULL,
             discount_amount NUMERIC(10, 2) NOT NULL DEFAULT 0,
-            cgst NUMERIC(10, 2) NOT NULL DEFAULT 0,
-            sgst NUMERIC(10, 2) NOT NULL DEFAULT 0,
             grand_total NUMERIC(10, 2) NOT NULL,
             issued_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
     `;
+    await sql`ALTER TABLE invoices DROP COLUMN IF EXISTS cgst`;
+    await sql`ALTER TABLE invoices DROP COLUMN IF EXISTS sgst`;
 
     await sql`
         CREATE TABLE IF NOT EXISTS payment_sessions (
@@ -1010,8 +1006,6 @@ export async function initDb() {
             items JSONB NOT NULL DEFAULT '[]'::jsonb,
             subtotal NUMERIC(10, 2) NOT NULL,
             discount_amount NUMERIC(10, 2) NOT NULL DEFAULT 0,
-            cgst NUMERIC(10, 2) NOT NULL DEFAULT 0,
-            sgst NUMERIC(10, 2) NOT NULL DEFAULT 0,
             tax NUMERIC(10, 2) NOT NULL DEFAULT 0,
             total NUMERIC(10, 2) NOT NULL,
             order_id INTEGER REFERENCES orders(id) ON DELETE SET NULL,
@@ -1020,6 +1014,8 @@ export async function initDb() {
             created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
     `;
+    await sql`ALTER TABLE payment_sessions DROP COLUMN IF EXISTS cgst`;
+    await sql`ALTER TABLE payment_sessions DROP COLUMN IF EXISTS sgst`;
 
     await sql`
         CREATE TABLE IF NOT EXISTS ai_history (
@@ -1657,8 +1653,6 @@ export async function createOrder({ customerName, customerPhone, orderType, paym
         discountAmount = res.discountAmount;
     }
 
-    const cgst = 0;
-    const sgst = 0;
     const tax = 0;
     const total = Math.max(0, Math.round((subtotal - discountAmount) * 100) / 100);
 
@@ -1694,7 +1688,7 @@ export async function createOrder({ customerName, customerPhone, orderType, paym
     const rows = await sql`
         INSERT INTO orders (
             order_code, invoice_number, customer_name, customer_phone, order_type,
-            payment_method, coupon_code, discount_amount, items, subtotal, cgst, sgst, tax, total, status, notes
+            payment_method, coupon_code, discount_amount, items, subtotal, tax, total, status, notes
         )
         VALUES (
             ${orderCode},
@@ -1707,8 +1701,6 @@ export async function createOrder({ customerName, customerPhone, orderType, paym
             ${discountAmount},
             ${JSON.stringify(verifiedItems)}::jsonb,
             ${subtotal},
-            ${cgst},
-            ${sgst},
             ${tax},
             ${total},
             'Recorded',
@@ -1723,11 +1715,11 @@ export async function createOrder({ customerName, customerPhone, orderType, paym
     await sql`
         INSERT INTO invoices (
             invoice_number, order_id, customer_name, customer_phone, payment_method,
-            subtotal, discount_amount, cgst, sgst, grand_total
+            subtotal, discount_amount, grand_total
         )
         VALUES (
             ${invoiceNumber}, ${order.id}, ${safeName}, ${safePhone}, ${safePay},
-            ${subtotal}, ${discountAmount}, ${cgst}, ${sgst}, ${total}
+            ${subtotal}, ${discountAmount}, ${total}
         )
         ON CONFLICT (invoice_number) DO NOTHING
     `;
@@ -1750,8 +1742,6 @@ function formatPaymentRow(row) {
         items: Array.isArray(row.items) ? row.items : [],
         subtotal: Number(row.subtotal),
         discountAmount: Number(row.discount_amount || 0),
-        cgst: Number(row.cgst || 0),
-        sgst: Number(row.sgst || 0),
         tax: Number(row.tax || 0),
         total: Number(row.total),
         orderId: row.order_id ? Number(row.order_id) : null,
@@ -1820,8 +1810,6 @@ export async function createPaymentSession({ customerName, customerPhone, orderT
         discountAmount = res.discountAmount;
     }
 
-    const cgst = 0;
-    const sgst = 0;
     const tax = 0;
     const total = Math.max(0, Math.round((subtotal - discountAmount) * 100) / 100);
 
@@ -1834,13 +1822,13 @@ export async function createPaymentSession({ customerName, customerPhone, orderT
     const rows = await sql`
         INSERT INTO payment_sessions (
             id, status, customer_name, customer_phone, order_type, payment_method,
-            coupon_code, notes, items, subtotal, discount_amount, cgst, sgst, tax, total
+            coupon_code, notes, items, subtotal, discount_amount, tax, total
         )
         VALUES (
             ${paymentId}, 'PENDING', ${safeName}, ${safePhone}, ${safeType}, ${safePay},
             ${appliedCoupon ? appliedCoupon.code : ""}, ${String(notes || "").trim().slice(0, 250)},
             ${JSON.stringify(verifiedItems)}::jsonb, ${subtotal}, ${discountAmount},
-            ${cgst}, ${sgst}, ${tax}, ${total}
+            ${tax}, ${total}
         )
         RETURNING *
     `;
