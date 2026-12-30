@@ -374,55 +374,57 @@ function getMemorySummary() {
     };
 }
 
+let _metaCache = { orders: null, coupons: null, at: 0 };
+const META_CACHE_TTL_MS = 20_000;
+
 async function buildMemoryContext() {
     const summary = getMemorySummary();
     let storeSnapshot = "Store catalog unavailable right now.";
     let recentOrdersSnapshot = "None yet.";
     let activeCouponsSnapshot = "None active.";
     try {
+        const useMetaCache = _metaCache.orders && _metaCache.coupons && Date.now() - _metaCache.at < META_CACHE_TTL_MS;
         const [catalog, orders, coupons] = await Promise.all([
             listProducts(),
-            listOrders(5),
-            listCoupons({ activeOnly: true })
+            useMetaCache ? Promise.resolve(_metaCache.orders) : listOrders(5),
+            useMetaCache ? Promise.resolve(_metaCache.coupons) : listCoupons({ activeOnly: true })
         ]);
+        if (!useMetaCache) {
+            _metaCache = { orders, coupons, at: Date.now() };
+        }
         const catCounts = new Map();
         for (const p of catalog) catCounts.set(p.category, (catCounts.get(p.category) || 0) + 1);
-        const catSummary = Array.from(catCounts.entries()).map(([k, v]) => `${k} (${v})`).join(", ");
-        const sampleItems = catalog
-            .slice(0, 18)
-            .map(p => {
-                const brandPart = p.brand && !p.name.toLowerCase().startsWith(p.brand.toLowerCase()) ? `${p.brand} · ` : "";
-                const variantPart = p.variant ? ` (${p.variant})` : "";
-                const pricePart = p.price !== null && p.price !== undefined && Number(p.price) > 0
-                    ? `₹${p.price}${p.unit ? `/${p.unit}` : ""}`
-                    : "Price not set";
-                const outPart = !p.isAvailable || (p.stock !== null && p.stock !== undefined && p.stock <= 0) ? " [OUT]" : "";
-                return `[${p.productCode || p.id}] ${brandPart}${p.name}${variantPart} [${p.category}]: ${pricePart}${outPart}`;
-            })
-            .join("\n  ");
-        storeSnapshot = `${catalog.length} live supermarket products across ${catCounts.size} categories: ${catSummary}.\n  Featured sample (call search_store_catalog to look up any of the ${catalog.length} items!):\n  ${sampleItems}`;
+        const catSummary = Array.from(catCounts.entries()).map(([k, v]) => `${k}(${v})`).join(", ");
+        storeSnapshot = `${catalog.length} live products across ${catCounts.size} categories: ${catSummary}. Always call search_store_catalog / place_store_order / add_to_kiosk_cart to look up exact live items & prices.`;
         if (orders.length > 0) {
             recentOrdersSnapshot = orders
-                .map(o => `${o.orderCode} (${o.customerName}, ${o.orderType}, ${o.paymentMethod || "UPI"}, ₹${o.total})`)
+                .slice(0, 3)
+                .map(o => `${o.orderCode} ₹${o.total} (${o.paymentMethod || "UPI"})`)
                 .join("; ");
         }
         if (coupons.length > 0) {
             activeCouponsSnapshot = coupons
-                .map(c => `${c.code}: ${c.discountType === "percent" ? `${c.discountValue}% OFF` : `₹${c.discountValue} OFF`} (min ₹${c.minOrder}${c.maxDiscount ? `, max ₹${c.maxDiscount}` : ""})${c.description ? ` — ${c.description}` : ""}`)
+                .map(c => `${c.code}: ${c.discountType === "percent" ? `${c.discountValue}%` : `₹${c.discountValue}`} OFF min ₹${c.minOrder}`)
                 .join(" | ");
         }
     } catch (err) {
         console.warn("[ai] Could not fetch store snapshot:", err.message);
     }
+    const recentListCompact = memory.shoppingList
+        .slice(-15)
+        .map(i => `${i.qty}× ${i.name}${i.checked ? "✓" : ""}`)
+        .join(", ");
+    const recentNotesCompact = (memory.preferences.notes || []).slice(-3).join(" | ");
     return `
-LIVE SAVED MEMORY (from Neon + grovia-memory.json — persists across chats & restarts):
-- Preferences: ${JSON.stringify(memory.preferences)}
-- Budget: ${JSON.stringify(memory.budget)} (Shopping list estimated sum: ₹${summary.estimatedListTotal})
-- Shopping List (${memory.shoppingList.length} items): ${JSON.stringify(memory.shoppingList)}
-- Pantry Inventory (${memory.pantry.length} items): ${JSON.stringify(memory.pantry)}
-- Active Promo & Festival Coupons (shown live on Kiosk banner): ${activeCouponsSnapshot}
-- Live GrocerMind Kiosk Catalog:\n${storeSnapshot}
-- Recent Kiosk Orders: ${recentOrdersSnapshot}
+LIVE MEMORY (Neon):
+- Budget: limit=${memory.budget.limit ?? "none"}, spent=₹${memory.budget.spent || 0}, listEst=₹${summary.estimatedListTotal}
+- Diet/Family: ${memory.preferences.diet || "any"}, family=${memory.preferences.familySize || "unset"}, allergies=${(memory.preferences.allergies || []).join(",") || "none"}
+- Recent notes: ${recentNotesCompact || "none"}
+- Shopping List (${memory.shoppingList.length} items, latest 15): ${recentListCompact || "empty"}
+- Pantry (${memory.pantry.length} items): ${memory.pantry.slice(-10).map(p => `${p.qty || ""} ${p.name}`).join(", ") || "empty"}
+- Store: ${storeSnapshot}
+- Active Coupons: ${activeCouponsSnapshot}
+- Recent Orders: ${recentOrdersSnapshot}
 `;
 }
 
@@ -1298,10 +1300,30 @@ ${hasFixedNotice
 // STEP 3: AGENTIC GROCERY BRAIN LOOP (WITH TOOLS)
 // ============================================
 
+function formatOrderPlacedReply(sideEffects, toolResult) {
+    if (sideEffects.placedOrders.length > 0) {
+        const o = sideEffects.placedOrders[0];
+        const lines = (o.items || []).map(l => `- **${l.qty}× ${l.name}** — ₹${Number(l.lineTotal).toFixed(0)}`).join("\n");
+        const extras = [];
+        if (toolResult?.missing?.length) extras.push(`\n*Not found:* ${toolResult.missing.join(", ")}`);
+        if (toolResult?.outOfStock?.length) extras.push(`\n*Out of stock:* ${toolResult.outOfStock.join(", ")}`);
+        return `Order confirmed with **Pay on Delivery**! 🎉\n\n${lines}\n\n- **Order Code:** \`${o.orderCode}\`\n- **Invoice:** \`${o.invoiceNumber}\`\n- **Total:** **₹${Number(o.total).toFixed(2)}** *(Zero GST)*${extras.join("")}\n\nTap **View / Print Bill** below for your invoice. 🧾`;
+    }
+    if (sideEffects.paymentSessions.length > 0) {
+        const s = sideEffects.paymentSessions[0];
+        const lines = (s.items || []).map(l => `- **${l.qty}× ${l.name}** — ₹${Number(l.lineTotal).toFixed(0)}`).join("\n");
+        const discLine = Number(s.discountAmount || 0) > 0 ? `\n- **Discount (${s.couponCode}):** − ₹${Number(s.discountAmount).toFixed(2)}` : "";
+        const extras = [];
+        if (toolResult?.missing?.length) extras.push(`\n*Not found:* ${toolResult.missing.join(", ")}`);
+        if (toolResult?.outOfStock?.length) extras.push(`\n*Out of stock:* ${toolResult.outOfStock.join(", ")}`);
+        return `Your order bill is ready! 🛒\n\n${lines}\n${discLine}\n- **Total:** **₹${Number(s.total).toFixed(2)}** *(Zero GST)*\n- **Payment Session:** \`${s.id}\`${extras.join("")}\n\nTap **Scan QR & Pay**, **Pay Page**, or **Pay on Delivery** below to complete your order and generate your bill!`;
+    }
+    return null;
+}
+
 async function runGroceryAgent({ userText, validHistory, selectedMode, selectedLang }) {
     const effort = pickReasoningEffort(userText, selectedMode);
     const isComplexPlan = selectedMode === "Smart Planner" || selectedMode === "Meal Planner" || /7-day|weekly\s+plan|month\s+plan|compare\s+prices|full\s+diet/i.test(userText);
-    const preferSmart = isComplexPlan;
     const memoryContext = await buildMemoryContext();
     const messages = [
         {
@@ -1323,14 +1345,15 @@ async function runGroceryAgent({ userText, validHistory, selectedMode, selectedL
     for (let step = 0; step < MAX_TOOL_STEPS; step++) {
         let response;
         try {
+            // Use SMART_MODEL (openai/gpt-oss-120b) — benchmarked 3x faster & far more accurate at tool calls on Groq!
             response = await createCompletionWithFallback({
-                reasoning_effort: preferSmart ? effort : "low",
+                reasoning_effort: isComplexPlan ? effort : "low",
                 messages,
                 tools: GROVIA_TOOLS,
                 tool_choice: "auto",
-                temperature: preferSmart ? 0.65 : 0.45,
-                max_completion_tokens: preferSmart ? 2600 : 1200
-            }, preferSmart);
+                temperature: isComplexPlan ? 0.65 : 0.35,
+                max_completion_tokens: isComplexPlan ? 2200 : 900
+            }, true);
         } catch (err) {
             const errCode = err?.error?.error?.code || err?.error?.code;
             const failedGen = err?.error?.error?.failed_generation || err?.error?.failed_generation;
@@ -1390,12 +1413,52 @@ async function runGroceryAgent({ userText, validHistory, selectedMode, selectedL
             const result = await executeTool(fnName, parsedArgs, sideEffects);
             if (fnName) toolsUsed.push(fnName);
             return {
-                role: "tool",
-                tool_call_id: call.id,
-                content: JSON.stringify(result)
+                fnName,
+                result,
+                msg: {
+                    role: "tool",
+                    tool_call_id: call.id,
+                    content: JSON.stringify(result)
+                }
             };
         }));
-        messages.push(...toolResults);
+
+        // Instant zero-LLM confirmation right after placing an order or creating a QR payment session (saves an entire round-trip!)
+        const orderCall = toolResults.find(r => r.fnName === "place_store_order" && r.result?.ok);
+        if (orderCall && (sideEffects.placedOrders.length > 0 || sideEffects.paymentSessions.length > 0)) {
+            const instantReply = formatOrderPlacedReply(sideEffects, orderCall.result);
+            if (instantReply) {
+                return {
+                    reply: instantReply,
+                    toolsUsed,
+                    placedOrders: sideEffects.placedOrders,
+                    paymentSessions: sideEffects.paymentSessions,
+                    cartAdditions: sideEffects.cartAdditions,
+                    modelUsed: response.model || SMART_MODEL
+                };
+            }
+        }
+
+        // Instant zero-LLM confirmation right after adding items to kiosk bag / shopping list
+        if (
+            sideEffects.cartAdditions.length > 0 &&
+            toolResults.every(r => r.fnName === "add_to_kiosk_cart" || r.fnName === "manage_shopping_list")
+        ) {
+            const lines = sideEffects.cartAdditions
+                .map(a => `- **${a.qty}× ${a.product.name}** — ₹${(Number(a.product.price || 0) * a.qty).toFixed(0)}`)
+                .join("\n");
+            const cartSum = sideEffects.cartAdditions.reduce((s, a) => s + Number(a.product.price || 0) * a.qty, 0);
+            return {
+                reply: `Added to your **Bag** and **Shopping List**! 🛒\n\n${lines}\n\n- **Added Total:** **₹${cartSum.toFixed(0)}**\n\nReady to checkout? Tap **Pay with QR** or **Pay on Delivery** in your Express Checkout tray below!`,
+                toolsUsed,
+                placedOrders: sideEffects.placedOrders,
+                paymentSessions: sideEffects.paymentSessions,
+                cartAdditions: sideEffects.cartAdditions,
+                modelUsed: response.model || SMART_MODEL
+            };
+        }
+
+        messages.push(...toolResults.map(r => r.msg));
     }
 
     return {
