@@ -61,9 +61,12 @@ export default function ProductDetailModal({
   showToast
 }) {
   const unitInfo = useMemo(() => detectUnitMode(product?.unit), [product?.unit])
-  const maxStock = Math.max(0, Number(product?.stock || 0))
-  const out = !product?.isAvailable || maxStock <= 0
-  const disc = useMemo(() => getDiscountInfo(product), [product])
+  const hasStock = product?.stock !== null && product?.stock !== undefined
+  const maxStock = hasStock ? Math.max(0, Number(product.stock)) : 0
+  const hasPrice = product?.price !== null && product?.price !== undefined && Number(product.price) > 0
+  const out = !product?.isAvailable || (hasStock && maxStock <= 0)
+  const disc = useMemo(() => (hasPrice ? getDiscountInfo(product) : { hasDiscount: false, percent: 0, mrp: 0, savings: 0 }), [product, hasPrice])
+  const code = product?.productCode || `GM-${String(product?.id || 0).padStart(3, '0')}`
 
   const [qtyInput, setQtyInput] = useState(() => (inCartQty > 0 ? String(inCartQty) : '1'))
 
@@ -107,7 +110,9 @@ export default function ProductDetailModal({
     }
     onSetCartQty(product, validQty)
     showToast?.(
-      `${inCartQty > 0 ? 'Updated' : 'Added'} ${unitInfo.format(validQty)} ${product.name} — ₹${allocatedPrice.toFixed(2)}`
+      hasPrice
+        ? `${inCartQty > 0 ? 'Updated' : 'Added'} ${unitInfo.format(validQty)} ${product.name} — ₹${allocatedPrice.toFixed(2)}`
+        : `${inCartQty > 0 ? 'Updated' : 'Added'} ${unitInfo.format(validQty)} ${product.name} in bag`
     )
     onClose()
   }
@@ -128,39 +133,44 @@ export default function ProductDetailModal({
         </button>
 
         <div className="pd-grid">
-          <div className={`pd-media ${getProductTheme(product.category).cls}`}>
+          <div className="pd-media prod-clean-frame">
             <ProductIcon product={product} size="card" />
-            {product.badge && <span className="prod-badge-tl">{product.badge}</span>}
+            <span className="prod-id-tl">{code}</span>
             {disc.hasDiscount && <span className="prod-discount-tr">{disc.percent}% OFF</span>}
           </div>
 
           <div className="pd-info">
             <div className="prod-meta-row" style={{ marginBottom: 6 }}>
-              <span className="prod-cat">{product.brand || product.category} · {product.subcategory || product.category}</span>
-              <span className="prod-rating-chip">
-                <Star size={10} fill="currentColor" /> {Number(product.rating || 4.5).toFixed(1)}
-                <small>({product.reviewCount || 42} reviews)</small>
-              </span>
+              <span className="prod-cat">{product.brand ? `${product.brand} · ` : ''}{product.category}</span>
+              {product.variant && <span className="prod-variant-chip">{product.variant}</span>}
             </div>
 
             <h3 className="pd-title">{product.name}</h3>
-            <div style={{ marginTop: 4 }}>
-              <span className={`prod-stock-pill ${out ? 'out' : maxStock <= 12 ? 'low' : ''}`}>
-                {out ? 'Out of stock' : maxStock <= 12 ? `Only ${maxStock} left` : `${maxStock} in stock`}
-              </span>
-            </div>
+            {hasStock && (
+              <div style={{ marginTop: 4 }}>
+                <span className={`prod-stock-pill ${out ? 'out' : maxStock <= 12 ? 'low' : ''}`}>
+                  {out ? 'Out of stock' : maxStock <= 12 ? `Only ${maxStock} left` : `${maxStock} in stock`}
+                </span>
+              </div>
+            )}
             <p className="pd-desc">
-              {product.description || `Fresh supermarket ${product.category.toLowerCase()} quality.`}
+              {product.description || `${product.name} (${product.category})`}
             </p>
 
             <div className="pd-rate-row">
-              <strong className="pd-rate-now">₹{unitPrice.toFixed(2)}</strong>
-              <span className="pd-rate-unit">/ {product.unit}</span>
-              {disc.hasDiscount && (
+              {hasPrice ? (
                 <>
-                  <span className="price-mrp">₹{disc.mrp.toFixed(0)}</span>
-                  <span className="prod-save-pill">Save ₹{disc.savings.toFixed(0)}/{product.unit}</span>
+                  <strong className="pd-rate-now">₹{unitPrice.toFixed(2)}</strong>
+                  {product.unit && <span className="pd-rate-unit">/ {product.unit}</span>}
+                  {disc.hasDiscount && (
+                    <>
+                      <span className="price-mrp">₹{disc.mrp.toFixed(0)}</span>
+                      <span className="prod-save-pill">Save ₹{disc.savings.toFixed(0)}/{product.unit || 'unit'}</span>
+                    </>
+                  )}
                 </>
+              ) : (
+                <span className="price-unset">Price not set in catalog yet</span>
               )}
             </div>
 
@@ -221,25 +231,39 @@ export default function ProductDetailModal({
 
             <div className="pd-calc-card">
               <div className="pd-calc-line">
-                <span>Unit Price × Quantity</span>
-                <strong>₹{unitPrice.toFixed(2)} × {validQty > 0 ? unitInfo.format(validQty) : '0'}</strong>
+                <span>Product ID · Brand</span>
+                <strong>{code}{product.brand ? ` · ${product.brand}` : ''}</strong>
               </div>
-              {disc.hasDiscount && validQty > 0 && (
+              {product.variant && (
+                <div className="pd-calc-line">
+                  <span>Variant / Flavour</span>
+                  <strong>{product.variant}</strong>
+                </div>
+              )}
+              {hasPrice && (
                 <>
                   <div className="pd-calc-line">
-                    <span>MRP Total</span>
-                    <span style={{ textDecoration: 'line-through' }}>₹{allocatedMrp.toFixed(2)}</span>
+                    <span>Unit Price × Quantity</span>
+                    <strong>₹{unitPrice.toFixed(2)} × {validQty > 0 ? unitInfo.format(validQty) : '0'}</strong>
                   </div>
-                  <div className="pd-calc-line save">
-                    <span>You Save ({disc.percent}% OFF)</span>
-                    <strong>− ₹{allocatedSavings.toFixed(2)}</strong>
+                  {disc.hasDiscount && validQty > 0 && (
+                    <>
+                      <div className="pd-calc-line">
+                        <span>MRP Total</span>
+                        <span style={{ textDecoration: 'line-through' }}>₹{allocatedMrp.toFixed(2)}</span>
+                      </div>
+                      <div className="pd-calc-line save">
+                        <span>You Save ({disc.percent}% OFF)</span>
+                        <strong>− ₹{allocatedSavings.toFixed(2)}</strong>
+                      </div>
+                    </>
+                  )}
+                  <div className="pd-calc-total">
+                    <span>Allocated Total <small>(Zero GST)</small></span>
+                    <strong>₹{allocatedPrice.toFixed(2)}</strong>
                   </div>
                 </>
               )}
-              <div className="pd-calc-total">
-                <span>Allocated Total <small>(Zero GST)</small></span>
-                <strong>₹{allocatedPrice.toFixed(2)}</strong>
-              </div>
             </div>
 
             <div className="pd-actions">
@@ -253,8 +277,10 @@ export default function ProductDetailModal({
                   'Out of Stock'
                 ) : validQty <= 0 ? (
                   <><Check size={15} /> {inCartQty > 0 ? 'Remove from Bag' : 'Done (Skip Adding)'}</>
-                ) : (
+                ) : hasPrice ? (
                   <><ShoppingBag size={15} /> {inCartQty > 0 ? 'Update Bag' : 'Add to Bag'} · ₹{allocatedPrice.toFixed(2)}</>
+                ) : (
+                  <><ShoppingBag size={15} /> {inCartQty > 0 ? 'Update Bag' : 'Add to Bag / List'}</>
                 )}
               </button>
 

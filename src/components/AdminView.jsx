@@ -627,7 +627,7 @@ export default function AdminView({
   const filteredProducts = useMemo(() => {
     const q = search.trim().toLowerCase()
     return products.filter(p => {
-      if (lowStockOnly && p.isAvailable && p.stock > 12) return false
+      if (lowStockOnly && p.isAvailable && (p.stock === null || p.stock > 12)) return false
       if (catFilter !== 'All' && p.category !== catFilter) return false
       if (q) {
         return `${p.name} ${p.category} ${p.badge}`.toLowerCase().includes(q)
@@ -1087,10 +1087,10 @@ export default function AdminView({
                               <div
                                 style={{ cursor: 'pointer' }}
                                 title="Click to quick-edit price & stock"
-                                onClick={() => setInlineEdit({ id: product.id, price: String(product.price), stock: String(product.stock) })}
+                                onClick={() => setInlineEdit({ id: product.id, price: product.price !== null ? String(product.price) : '', stock: product.stock !== null ? String(product.stock) : '' })}
                               >
                                 <div style={{ fontFamily: "'Space Grotesk', sans-serif", fontWeight: 700, fontSize: 15 }}>
-                                  ₹{product.price.toFixed(2)}
+                                  {product.price !== null && product.price !== undefined ? `₹${Number(product.price).toFixed(2)}` : 'Not set'}
                                 </div>
                                 {(() => {
                                   const d = getDiscountInfo(product)
@@ -1119,12 +1119,12 @@ export default function AdminView({
                               />
                             ) : (
                               <span
-                                className={`status-chip ${product.stock === 0 ? 'cancelled' : product.stock <= 12 ? 'preparing' : 'completed'}`}
+                                className={`status-chip ${product.stock === 0 ? 'cancelled' : product.stock !== null && product.stock <= 12 ? 'preparing' : 'completed'}`}
                                 style={{ cursor: 'pointer' }}
                                 title="Click to quick-edit price & stock"
-                                onClick={() => setInlineEdit({ id: product.id, price: String(product.price), stock: String(product.stock) })}
+                                onClick={() => setInlineEdit({ id: product.id, price: product.price !== null ? String(product.price) : '', stock: product.stock !== null ? String(product.stock) : '' })}
                               >
-                                {product.stock} units
+                                {product.stock !== null && product.stock !== undefined ? `${product.stock} units` : 'Not set'}
                               </span>
                             )}
                           </td>

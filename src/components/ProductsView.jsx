@@ -35,6 +35,7 @@ export default function ProductsView({
   const [category, setCategory] = useState('All')
   const [collection, setCollection] = useState('all') // 'all' | 'bestsellers' | 'new' | 'toprated' | 'wishlist'
   const [brandFilter, setBrandFilter] = useState('All')
+  const [variantFilter, setVariantFilter] = useState('All')
   const [priceBand, setPriceBand] = useState('all') // 'all' | 'u100' | '100-300' | '300p'
   const [minRating, setMinRating] = useState(0)
   const [onlyInStock, setOnlyInStock] = useState(false)
@@ -46,9 +47,26 @@ export default function ProductsView({
 
   const brands = useMemo(() => {
     const s = new Set()
-    for (const p of products) if (p.brand) s.add(p.brand)
+    for (const p of products) {
+      if (category !== 'All' && p.category !== category) continue
+      if (p.brand) s.add(p.brand)
+    }
     return ['All', ...Array.from(s).sort((a, b) => a.localeCompare(b))]
-  }, [products])
+  }, [products, category])
+
+  const variants = useMemo(() => {
+    const s = new Set()
+    for (const p of products) {
+      if (category !== 'All' && p.category !== category) continue
+      if (brandFilter !== 'All' && p.brand !== brandFilter) continue
+      if (p.variant) s.add(p.variant)
+    }
+    return ['All', ...Array.from(s).sort((a, b) => a.localeCompare(b))]
+  }, [products, category, brandFilter])
+
+  useEffect(() => {
+    setVariantFilter('All')
+  }, [category, brandFilter])
 
   const colCounts = useMemo(() => {
     let best = 0, fresh = 0, top = 0
@@ -85,7 +103,7 @@ export default function ProductsView({
   }, [cart])
 
   const availableCount = useMemo(
-    () => products.filter(p => p.isAvailable && p.stock > 0).length,
+    () => products.filter(p => p.isAvailable && (p.stock === null || p.stock > 0)).length,
     [products]
   )
 
@@ -113,14 +131,15 @@ export default function ProductsView({
       if (collection === 'toprated' && Number(p.rating || 0) < 4.5) return false
       if (collection === 'wishlist' && !wishlistSet.has(p.id)) return false
       if (brandFilter !== 'All' && p.brand !== brandFilter) return false
+      if (variantFilter !== 'All' && p.variant !== variantFilter) return false
       if (minRating > 0 && Number(p.rating || 0) < minRating) return false
-      if (priceBand === 'u100' && p.price >= 100) return false
-      if (priceBand === '100-300' && (p.price < 100 || p.price > 300)) return false
-      if (priceBand === '300p' && p.price <= 300) return false
-      if (onlyInStock && (!p.isAvailable || p.stock <= 0)) return false
+      if (priceBand === 'u100' && (p.price === null || p.price >= 100)) return false
+      if (priceBand === '100-300' && (p.price === null || p.price < 100 || p.price > 300)) return false
+      if (priceBand === '300p' && (p.price === null || p.price <= 300)) return false
+      if (onlyInStock && (!p.isAvailable || (p.stock !== null && p.stock <= 0))) return false
       if (onlyDiscounted && !getDiscountInfo(p).hasDiscount) return false
       if (q) {
-        return `${p.name} ${p.brand || ''} ${p.category} ${p.subcategory || ''} ${p.description} ${p.badge}`.toLowerCase().includes(q)
+        return `${p.productCode || ''} ${p.name} ${p.brand || ''} ${p.variant || ''} ${p.category} ${p.subcategory || ''} ${p.description}`.toLowerCase().includes(q)
       }
       return true
     })
@@ -136,11 +155,11 @@ export default function ProductsView({
     if (sortBy === 'discount-desc') {
       return [...list].sort((a, b) => getDiscountInfo(b).percent - getDiscountInfo(a).percent || getDiscountInfo(b).savings - getDiscountInfo(a).savings)
     }
-    if (sortBy === 'price-asc') return [...list].sort((a, b) => a.price - b.price)
-    if (sortBy === 'price-desc') return [...list].sort((a, b) => b.price - a.price)
+    if (sortBy === 'price-asc') return [...list].sort((a, b) => Number(a.price ?? 999999) - Number(b.price ?? 999999))
+    if (sortBy === 'price-desc') return [...list].sort((a, b) => Number(b.price ?? -1) - Number(a.price ?? -1))
     if (sortBy === 'name') return [...list].sort((a, b) => a.name.localeCompare(b.name))
     return sortProductsSupermarket(list)
-  }, [products, category, collection, brandFilter, priceBand, minRating, onlyInStock, onlyDiscounted, search, sortBy, wishlistSet])
+  }, [products, category, collection, brandFilter, variantFilter, priceBand, minRating, onlyInStock, onlyDiscounted, search, sortBy, wishlistSet])
 
   const bagCount = useMemo(() => cart.reduce((s, item) => s + (item.qty > 0 ? 1 : 0), 0), [cart])
 
@@ -213,6 +232,11 @@ export default function ProductsView({
           <select className="sf-select" value={brandFilter} onChange={e => setBrandFilter(e.target.value)} aria-label="Filter by brand">
             {brands.map(b => <option key={b} value={b}>{b === 'All' ? 'All Brands' : b}</option>)}
           </select>
+          {variants.length > 1 && (
+            <select className="sf-select" value={variantFilter} onChange={e => setVariantFilter(e.target.value)} aria-label="Filter by variant">
+              {variants.map(v => <option key={v} value={v}>{v === 'All' ? 'All Variants' : v}</option>)}
+            </select>
+          )}
           <select className="sf-select" value={priceBand} onChange={e => setPriceBand(e.target.value)} aria-label="Filter by price">
             <option value="all">All Prices</option>
             <option value="u100">Under ₹100</option>
@@ -306,24 +330,23 @@ export default function ProductsView({
           <div className="kiosk-grid">
             {filtered.slice(0, visibleCount).map(product => {
               const inBag = cartMap.get(product.id) || 0
-              const out = !product.isAvailable || product.stock <= 0
-              const low = !out && product.stock <= 12
-              const disc = getDiscountInfo(product)
+              const hasPrice = product.price !== null && product.price !== undefined && Number(product.price) > 0
+              const hasStock = product.stock !== null && product.stock !== undefined
+              const out = !product.isAvailable || (hasStock && product.stock <= 0)
+              const low = !out && hasStock && product.stock <= 12
+              const disc = hasPrice ? getDiscountInfo(product) : { hasDiscount: false, percent: 0, mrp: 0, savings: 0 }
+              const code = product.productCode || `GM-${String(product.id).padStart(3, '0')}`
 
               return (
                 <article
                   key={product.id}
                   className={`product-card is-clickable ${out ? 'is-out' : ''}`}
                   onClick={() => onSelectProduct?.(product)}
-                  title="Click to choose optional quantity & view allocated price"
+                  title="Click to inspect product details & add to shopping list/cart"
                 >
-                  <div className={`product-visual ${getProductTheme(product.category).cls}`}>
+                  <div className="product-visual prod-clean-frame">
                     <ProductIcon product={product} size="card" />
-                    {(product.isBestseller || product.isNewArrival || product.badge) && (
-                      <span className="prod-badge-tl">
-                        {product.isBestseller ? 'Bestseller' : product.isNewArrival ? 'New' : product.badge}
-                      </span>
-                    )}
+                    <span className="prod-id-tl">{code}</span>
                     {disc.hasDiscount && <span className="prod-discount-tr">{disc.percent}% OFF</span>}
                     <button
                       type="button"
@@ -341,31 +364,39 @@ export default function ProductsView({
                   <div className="product-body">
                     <div className="prod-meta-row">
                       <span className="prod-cat">{product.brand || product.category}</span>
-                      <span className="prod-rating-chip">
-                        <Star size={10} fill="currentColor" /> {Number(product.rating || 4.5).toFixed(1)}
-                        <small>({product.reviewCount || 42})</small>
-                      </span>
+                      {product.variant && (
+                        <span className="prod-variant-chip">{product.variant}</span>
+                      )}
                     </div>
                     <h3 className="product-name">{product.name}</h3>
                     <div className="prod-meta-row" style={{ marginBottom: 4 }}>
-                      <span style={{ fontSize: 10.5, color: 'var(--muted)' }}>{getCategoryDisplayLabel(product.category)}</span>
-                      <span className={`prod-stock-pill ${out ? 'out' : low ? 'low' : ''}`}>
-                        {out ? 'Out of stock' : low ? `Only ${product.stock} left` : `${product.stock} in stock`}
+                      <span style={{ fontSize: 10.5, color: 'var(--muted)' }}>
+                        {getCategoryDisplayLabel(product.category)}{product.subcategory && product.subcategory !== product.category ? ` · ${product.subcategory}` : ''}
                       </span>
+                      {hasStock && (
+                        <span className={`prod-stock-pill ${out ? 'out' : low ? 'low' : ''}`}>
+                          {out ? 'Out of stock' : low ? `Only ${product.stock} left` : `${product.stock} in stock`}
+                        </span>
+                      )}
                     </div>
-                    <p className="product-desc">{product.description || `Fresh ${product.category.toLowerCase()} item`}</p>
                     <div className="product-footer" onClick={e => e.stopPropagation()}>
                       <div className="price-stack">
-                        {disc.hasDiscount && (
-                          <span className="price-mrp-row">
-                            <span className="price-mrp">₹{disc.mrp.toFixed(0)}</span>
-                            <span className="prod-save-pill">Save ₹{disc.savings.toFixed(0)}</span>
-                          </span>
+                        {hasPrice ? (
+                          <>
+                            {disc.hasDiscount && (
+                              <span className="price-mrp-row">
+                                <span className="price-mrp">₹{disc.mrp.toFixed(0)}</span>
+                                <span className="prod-save-pill">Save ₹{disc.savings.toFixed(0)}</span>
+                              </span>
+                            )}
+                            <span className="price-now">
+                              ₹{Number(product.price).toFixed(0)}
+                              {product.unit && <span className="price-unit"> / {product.unit}</span>}
+                            </span>
+                          </>
+                        ) : (
+                          <span className="price-unset">Price not set</span>
                         )}
-                        <span className="price-now">
-                          ₹{product.price.toFixed(0)}
-                          <span className="price-unit"> / {product.unit}</span>
-                        </span>
                       </div>
                       {inBag > 0 ? (
                         <div className="qty-stepper">
@@ -376,7 +407,7 @@ export default function ProductsView({
                           <button
                             type="button"
                             onClick={() => onUpdateQty(product.id, inBag + 1)}
-                            disabled={inBag >= product.stock}
+                            disabled={hasStock && inBag >= product.stock}
                             aria-label="Increase"
                           >
                             <Plus size={14} />
@@ -398,16 +429,16 @@ export default function ProductsView({
                         <button
                           type="button"
                           className="ask-ai-link-btn"
-                          onClick={() => onAskGrovia(`Tell me the price, stock, and discount details for ${product.name}.`)}
+                          onClick={() => onAskGrovia(`Tell me details about ${product.brand ? `${product.brand} ` : ''}${product.name} (${code}).`)}
                         >
                           <Search size={12} /> Ask Info
                         </button>
                         <button
                           type="button"
                           className="ask-ai-link-btn"
-                          onClick={() => onAskGrovia(`Order 1 ${product.name}`)}
+                          onClick={() => onAskGrovia(`Add ${product.name} to my shopping list`)}
                         >
-                          <Sparkles size={12} /> Quick Order
+                          <Sparkles size={12} /> Add to List
                         </button>
                       </div>
                     )}

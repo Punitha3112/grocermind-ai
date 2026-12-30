@@ -772,19 +772,21 @@ function formatProductRow(row) {
     if (!row) return null;
     return {
         id: Number(row.id),
+        productCode: row.product_code || `GM-${String(row.id).padStart(3, "0")}`,
         name: row.name,
         category: row.category,
-        price: Number(row.price),
+        subcategory: row.subcategory || "",
+        brand: row.brand || "",
+        variant: row.variant || "",
+        price: row.price !== null && row.price !== undefined ? Number(row.price) : null,
         originalPrice: row.original_price !== null && row.original_price !== undefined ? Number(row.original_price) : null,
-        unit: row.unit,
-        stock: Number(row.stock),
-        emoji: row.emoji || "🛒",
+        unit: row.unit || "",
+        stock: row.stock !== null && row.stock !== undefined ? Number(row.stock) : null,
+        emoji: row.emoji || "",
         imageUrl: row.image_url || "",
         description: row.description || "",
         badge: row.badge || "",
-        brand: row.brand || "GrocerMind Fresh",
-        subcategory: row.subcategory || "",
-        rating: row.rating !== null && row.rating !== undefined ? Number(row.rating) : 4.5,
+        rating: row.rating !== null && row.rating !== undefined ? Number(row.rating) : null,
         reviewCount: Number(row.review_count || 0),
         isBestseller: Boolean(row.is_bestseller),
         isNewArrival: Boolean(row.is_new_arrival),
@@ -906,13 +908,17 @@ export async function initDb() {
         )
     `;
 
-    // Safe migrations for richer Indian supermarket catalog metadata
-    await sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS brand TEXT DEFAULT 'GrocerMind Fresh'`;
+    // Safe migrations for richer Indian supermarket catalog metadata (never invent prices/stock!)
+    await sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS product_code TEXT`;
+    await sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS brand TEXT DEFAULT ''`;
+    await sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS variant TEXT DEFAULT ''`;
     await sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS subcategory TEXT DEFAULT ''`;
-    await sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS rating NUMERIC(2, 1) DEFAULT 4.5`;
+    await sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS rating NUMERIC(2, 1)`;
     await sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS review_count INTEGER DEFAULT 0`;
     await sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS is_bestseller BOOLEAN NOT NULL DEFAULT FALSE`;
     await sql`ALTER TABLE products ADD COLUMN IF NOT EXISTS is_new_arrival BOOLEAN NOT NULL DEFAULT FALSE`;
+    await sql`ALTER TABLE products ALTER COLUMN price DROP NOT NULL`;
+    await sql`ALTER TABLE products ALTER COLUMN stock DROP NOT NULL`;
 
     await sql`
         CREATE TABLE IF NOT EXISTS customer_users (
@@ -1171,39 +1177,27 @@ export async function listProducts({ search = "", category = "", availableOnly =
         SELECT *
         FROM products
         ORDER BY
-            CASE WHEN category = 'Combo Meals' THEN 1 ELSE 0 END ASC,
             CASE category
-                WHEN 'Fresh Vegetables' THEN 1
-                WHEN 'Fresh Fruits' THEN 2
-                WHEN 'Fresh Produce' THEN 3
-                WHEN 'Dairy & Eggs' THEN 4
-                WHEN 'Bakery & Breakfast' THEN 5
-                WHEN 'Rice, Grains & Flours' THEN 6
-                WHEN 'Pulses & Dals' THEN 7
-                WHEN 'Pantry & Grains' THEN 8
-                WHEN 'Cooking Oils & Ghee' THEN 9
-                WHEN 'Spices & Masalas' THEN 10
-                WHEN 'Dry Fruits & Nuts' THEN 11
-                WHEN 'Snacks & Biscuits' THEN 12
-                WHEN 'Snacks & Drinks' THEN 13
-                WHEN 'Beverages & Juices' THEN 14
-                WHEN 'Tea, Coffee & Health Drinks' THEN 15
-                WHEN 'Ready-to-Cook & Sauces' THEN 16
-                WHEN 'Frozen & Ice Cream' THEN 17
-                WHEN 'Household & Cleaning' THEN 18
-                WHEN 'Household & Care' THEN 19
-                WHEN 'Personal Care & Wellness' THEN 20
-                WHEN 'Baby Care' THEN 21
-                WHEN 'Pet Care' THEN 22
-                WHEN 'Kitchen & Home Essentials' THEN 23
-                WHEN 'Pooja Essentials' THEN 24
-                WHEN 'Stationery' THEN 25
-                WHEN 'Electronics & Accessories' THEN 26
-                WHEN 'Organic Products' THEN 27
-                WHEN 'Imported & Gourmet Foods' THEN 28
+                WHEN 'Fruits' THEN 1
+                WHEN 'Vegetables' THEN 2
+                WHEN 'Rice & Grains' THEN 3
+                WHEN 'Dals & Pulses' THEN 4
+                WHEN 'Oils & Ghee' THEN 5
+                WHEN 'Spices & Masala' THEN 6
+                WHEN 'Dairy Products' THEN 7
+                WHEN 'Bakery' THEN 8
+                WHEN 'Snacks' THEN 9
+                WHEN 'Chocolates' THEN 10
+                WHEN 'Beverages' THEN 11
+                WHEN 'Frozen Foods' THEN 12
+                WHEN 'Ready-to-Cook' THEN 13
+                WHEN 'Personal Care' THEN 14
+                WHEN 'Household Cleaning' THEN 15
+                WHEN 'Baby Care' THEN 16
+                WHEN 'Kitchen Essentials' THEN 17
                 ELSE 99
             END ASC,
-            name ASC,
+            COALESCE(product_code, ''),
             id ASC
     `;
     const q = String(search || "").trim().toLowerCase();

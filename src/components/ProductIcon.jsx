@@ -1,117 +1,120 @@
 import { useState, useEffect } from 'react'
-import { Package } from 'lucide-react'
-import productImageMap from '../data/productImages.json'
+import { ImageOff } from 'lucide-react'
 
-const DEPT_FALLBACK = {
-  combo: { cls: 'vis-combo', img: '/products/combos.jpg' },
-  veg: { cls: 'vis-produce', img: '/products/vegetables.jpg' },
-  fruit: { cls: 'vis-fruit', img: '/products/fruits.jpg' },
-  dairy: { cls: 'vis-dairy', img: '/products/dairy.jpg' },
-  bakery: { cls: 'vis-bakery', img: '/products/bakery.jpg' },
-  grain: { cls: 'vis-pantry', img: '/products/grains.jpg' },
-  pulses: { cls: 'vis-pantry', img: '/products/pulses.jpg' },
-  oil: { cls: 'vis-oil', img: '/products/oils.jpg' },
-  spice: { cls: 'vis-spice', img: '/products/spices.jpg' },
-  snack: { cls: 'vis-snacks', img: '/products/snacks.jpg' },
-  bev: { cls: 'vis-bev', img: '/products/beverages.jpg' },
-  coffee: { cls: 'vis-coffee', img: '/products/coffee.jpg' },
-  ready: { cls: 'vis-ready', img: '/products/ready.jpg' },
-  dryfruit: { cls: 'vis-dryfruit', img: '/products/dryfruits.jpg' },
-  frozen: { cls: 'vis-frozen', img: '/products/frozen.jpg' },
-  home: { cls: 'vis-home', img: '/products/household.jpg' },
-  care: { cls: 'vis-care', img: '/products/personalcare.jpg' }
+const THEME_MAP = {
+  fruits: { cls: 'vis-fruit' },
+  vegetables: { cls: 'vis-produce' },
+  rice: { cls: 'vis-pantry' },
+  dals: { cls: 'vis-pantry' },
+  oils: { cls: 'vis-oil' },
+  spices: { cls: 'vis-spice' },
+  dairy: { cls: 'vis-dairy' },
+  bakery: { cls: 'vis-bakery' },
+  snacks: { cls: 'vis-snacks' },
+  chocolates: { cls: 'vis-coffee' },
+  beverages: { cls: 'vis-bev' },
+  frozen: { cls: 'vis-frozen' },
+  ready: { cls: 'vis-ready' },
+  personal: { cls: 'vis-care' },
+  household: { cls: 'vis-home' },
+  baby: { cls: 'vis-care' },
+  kitchen: { cls: 'vis-home' }
 }
 
-const SORTED_IMAGE_KEYS = Object.keys(productImageMap).sort((a, b) => b.length - a.length)
-
-function getDeptKey(product) {
-  const name = String(product?.name || '').toLowerCase()
-  const cat = String(product?.category || '').toLowerCase()
-
-  if (cat.includes('combo') || /combo|bucket|bundle|party box/.test(name)) return 'combo'
-  if (cat.includes('fruit') || /\b(apple|mango|banana|grape|berry|berries|orange|lemon|lime|kiwi|pear|plum|peach|guava|papaya|melon|pineapple|avocado|lychee|pomegranate|fig|sapota|dragon)\b/.test(name)) {
-    if (!/juice|nectar|jam|ice cream|sorbet|syrup|squash|soap|lotion|wash|tea|dried/.test(name)) return 'fruit'
-  }
-  if (cat.includes('veg') || cat.includes('produce')) return 'veg'
-  if (cat.includes('dairy') || cat.includes('egg')) return 'dairy'
-  if (cat.includes('bakery') || cat.includes('breakfast')) return 'bakery'
-  if (cat.includes('oil') || cat.includes('ghee')) return 'oil'
-  if (cat.includes('spice') || cat.includes('masala')) return 'spice'
-  if (cat.includes('pulse') || cat.includes('dal') || /\b(dal|rajma|chana|moong|urad|masoor|lobia|soya|vatana)\b/.test(name)) return 'pulses'
-  if (cat.includes('rice') || cat.includes('grain') || cat.includes('flour') || cat.includes('pantry')) return 'grain'
-  if (cat.includes('tea') || cat.includes('coffee') || cat.includes('health')) return 'coffee'
-  if (cat.includes('beverage') || cat.includes('juice')) return 'bev'
-  if (cat.includes('dry fruit') || cat.includes('nut')) return 'dryfruit'
-  if (cat.includes('frozen') || cat.includes('ice cream')) return 'frozen'
-  if (cat.includes('ready') || cat.includes('sauce')) return 'ready'
-  if (cat.includes('baby')) return 'care'
-  if (cat.includes('pet')) return 'dryfruit'
-  if (cat.includes('kitchen')) return 'home'
-  if (cat.includes('pooja')) return 'spice'
-  if (cat.includes('stationery')) return 'home'
-  if (cat.includes('electronic')) return 'home'
-  if (cat.includes('organic')) return 'veg'
-  if (cat.includes('imported') || cat.includes('gourmet')) return 'ready'
-  if (cat.includes('household') || cat.includes('clean')) return 'home'
-  if (cat.includes('personal') || cat.includes('wellness')) return 'care'
-  if (cat.includes('snack') || cat.includes('biscuit') || cat.includes('drink')) {
-    if (/coffee|tea|chai/.test(name)) return 'coffee'
-    return 'snack'
-  }
-  return 'combo'
+export function getProductTheme(category = '') {
+  const c = String(category).toLowerCase()
+  if (c.includes('fruit')) return THEME_MAP.fruits
+  if (c.includes('veg')) return THEME_MAP.vegetables
+  if (c.includes('rice') || c.includes('grain')) return THEME_MAP.rice
+  if (c.includes('dal') || c.includes('pulse')) return THEME_MAP.dals
+  if (c.includes('oil') || c.includes('ghee')) return THEME_MAP.oils
+  if (c.includes('spice') || c.includes('masala')) return THEME_MAP.spices
+  if (c.includes('dairy')) return THEME_MAP.dairy
+  if (c.includes('bakery')) return THEME_MAP.bakery
+  if (c.includes('snack')) return THEME_MAP.snacks
+  if (c.includes('chocolate')) return THEME_MAP.chocolates
+  if (c.includes('beverage')) return THEME_MAP.beverages
+  if (c.includes('frozen')) return THEME_MAP.frozen
+  if (c.includes('ready')) return THEME_MAP.ready
+  if (c.includes('personal')) return THEME_MAP.personal
+  if (c.includes('household')) return THEME_MAP.household
+  if (c.includes('baby')) return THEME_MAP.baby
+  if (c.includes('kitchen')) return THEME_MAP.kitchen
+  return { cls: 'vis-produce' }
 }
 
-export function getProductTheme(category) {
-  return DEPT_FALLBACK[getDeptKey({ category })] || DEPT_FALLBACK.veg
-}
-
+// Strict exact image ONLY — NEVER fall back to generic, category, stock, or emoji images!
 export function getProductImageSrc(product) {
-  if (product?.imageUrl) return product.imageUrl
-  const name = String(product?.name || '').toLowerCase()
-  if (name) {
-    // Match exact/longest specific grocery item keyword (e.g., "carrot" -> carrots.jpg, "tomato" -> tomatoes.jpg)
-    for (const key of SORTED_IMAGE_KEYS) {
-      if (name.includes(key)) return productImageMap[key]
-    }
-  }
-  return (DEPT_FALLBACK[getDeptKey(product)] || DEPT_FALLBACK.veg).img
+  const url = String(product?.imageUrl || '').trim()
+  return url
 }
 
 export default function ProductIcon({ product, size = 'card' }) {
-  const fallbackSrc = (DEPT_FALLBACK[getDeptKey(product)] || DEPT_FALLBACK.veg).img
   const primarySrc = getProductImageSrc(product)
-  const [imgSrc, setImgSrc] = useState(primarySrc)
+  const [failed, setFailed] = useState(false)
 
   useEffect(() => {
-    setImgSrc(primarySrc)
+    setFailed(false)
   }, [primarySrc])
 
-  const alt = product?.name || product?.category || 'Grocery product'
+  const alt = product?.brand
+    ? `${product.brand} ${product?.variant || product?.name || ''}`.trim()
+    : (product?.name || 'Product image')
 
-  const handleError = () => {
-    if (imgSrc !== fallbackSrc) setImgSrc(fallbackSrc)
-  }
-
-  if (!imgSrc) {
+  if (!primarySrc || failed) {
+    if (size === 'xs') {
+      return (
+        <span className="prod-img-unavail xs" title="Image unavailable">
+          <ImageOff size={11} />
+        </span>
+      )
+    }
+    if (size === 'sm') {
+      return (
+        <span className="prod-img-unavail sm" title="Image unavailable">
+          <ImageOff size={14} />
+        </span>
+      )
+    }
     return (
-      <span className={size === 'card' ? 'prod-fallback-box' : 'prod-icon-sm'}>
-        <Package size={size === 'xs' ? 12 : size === 'sm' ? 16 : 28} />
-      </span>
+      <div className="prod-img-unavail card" role="img" aria-label={`Image unavailable for ${alt}`}>
+        <ImageOff size={24} />
+        <span>Image unavailable</span>
+      </div>
     )
   }
 
   if (size === 'sm') {
-    return <img src={imgSrc} alt={alt} loading="lazy" referrerPolicy="no-referrer" onError={handleError} className="prod-thumb-sm" />
+    return (
+      <img
+        src={primarySrc}
+        alt={alt}
+        loading="lazy"
+        onError={() => setFailed(true)}
+        className="prod-thumb-sm exact-fit"
+      />
+    )
   }
 
   if (size === 'xs') {
-    return <img src={imgSrc} alt={alt} loading="lazy" referrerPolicy="no-referrer" onError={handleError} className="prod-thumb-xs" />
+    return (
+      <img
+        src={primarySrc}
+        alt={alt}
+        loading="lazy"
+        onError={() => setFailed(true)}
+        className="prod-thumb-xs exact-fit"
+      />
+    )
   }
 
   return (
-    <>
-      <img src={imgSrc} alt={alt} loading="lazy" referrerPolicy="no-referrer" onError={handleError} className="prod-photo-img" />
-      <div className="prod-photo-scrim" aria-hidden="true" />
-    </>
+    <img
+      src={primarySrc}
+      alt={alt}
+      loading="lazy"
+      onError={() => setFailed(true)}
+      className="prod-photo-img exact-fit"
+    />
   )
 }

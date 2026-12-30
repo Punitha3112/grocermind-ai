@@ -155,7 +155,7 @@ export default function KioskView({
   const discountedCount = useMemo(() => products.filter(p => getDiscountInfo(p).hasDiscount).length, [products])
 
   const subtotal = useMemo(
-    () => Math.round(cart.reduce((s, item) => s + item.product.price * item.qty, 0) * 100) / 100,
+    () => Math.round(cart.reduce((s, item) => s + Number(item.product?.price || 0) * item.qty, 0) * 100) / 100,
     [cart]
   )
   const discountAmount = useMemo(() => {
@@ -496,46 +496,53 @@ export default function KioskView({
               <div className="kiosk-grid">
                 {filteredProducts.slice(0, visibleCount).map(product => {
                   const inCartQty = cartMap.get(product.id) || 0
-                  const out = !product.isAvailable || product.stock <= 0
-                  const low = !out && product.stock <= 12
-                  const disc = getDiscountInfo(product)
+                  const hasPrice = product.price !== null && product.price !== undefined && Number(product.price) > 0
+                  const hasStock = product.stock !== null && product.stock !== undefined
+                  const out = !product.isAvailable || (hasStock && product.stock <= 0)
+                  const low = !out && hasStock && product.stock <= 12
+                  const disc = hasPrice ? getDiscountInfo(product) : { hasDiscount: false, percent: 0, mrp: 0, savings: 0 }
+                  const code = product.productCode || `GM-${String(product.id).padStart(3, '0')}`
 
                   return (
                     <article
                       key={product.id}
                       className={`product-card is-clickable ${out ? 'is-out' : ''}`}
                       onClick={() => onSelectProduct?.(product)}
-                      title="Click to choose optional quantity & view allocated price"
+                      title="Click to inspect product details & add to bag"
                     >
-                      <div className={`product-visual ${getProductTheme(product.category).cls}`}>
+                      <div className="product-visual prod-clean-frame">
                         <ProductIcon product={product} size="card" />
-                        {product.badge && <span className="prod-badge-tl">{product.badge}</span>}
+                        <span className="prod-id-tl">{code}</span>
                         {disc.hasDiscount && <span className="prod-discount-tr">{disc.percent}% OFF</span>}
                       </div>
 
                       <div className="product-body">
                         <div className="prod-meta-row">
-                          <span className="prod-cat">{product.category}</span>
-                          <span className={`prod-stock-pill ${out ? 'out' : low ? 'low' : ''}`}>
-                            {out ? 'Out of stock' : low ? `Only ${product.stock} left` : `${product.stock} in stock`}
-                          </span>
+                          <span className="prod-cat">{product.brand || product.category}</span>
+                          {product.variant && <span className="prod-variant-chip">{product.variant}</span>}
                         </div>
 
                         <h3 className="product-name">{product.name}</h3>
-                        <p className="product-desc">{product.description || `Fresh ${product.category.toLowerCase()} item`}</p>
+                        <p className="product-desc">{product.category}{product.subcategory && product.subcategory !== product.category ? ` · ${product.subcategory}` : ''}</p>
 
                         <div className="product-footer" onClick={e => e.stopPropagation()}>
                           <div className="price-stack">
-                            {disc.hasDiscount && (
-                              <span className="price-mrp-row">
-                                <span className="price-mrp">₹{disc.mrp.toFixed(0)}</span>
-                                <span className="prod-save-pill">Save ₹{disc.savings.toFixed(0)}</span>
-                              </span>
+                            {hasPrice ? (
+                              <>
+                                {disc.hasDiscount && (
+                                  <span className="price-mrp-row">
+                                    <span className="price-mrp">₹{disc.mrp.toFixed(0)}</span>
+                                    <span className="prod-save-pill">Save ₹{disc.savings.toFixed(0)}</span>
+                                  </span>
+                                )}
+                                <span className="price-now">
+                                  ₹{Number(product.price).toFixed(0)}
+                                  {product.unit && <span className="price-unit"> / {product.unit}</span>}
+                                </span>
+                              </>
+                            ) : (
+                              <span className="price-unset">Price not set</span>
                             )}
-                            <span className="price-now">
-                              ₹{product.price.toFixed(0)}
-                              <span className="price-unit"> / {product.unit}</span>
-                            </span>
                           </div>
 
                           {inCartQty > 0 ? (
@@ -547,7 +554,7 @@ export default function KioskView({
                               <button
                                 type="button"
                                 onClick={() => onUpdateQty(product.id, inCartQty + 1)}
-                                disabled={inCartQty >= product.stock}
+                                disabled={hasStock && inCartQty >= product.stock}
                                 aria-label="Increase"
                               >
                                 <Plus size={14} />
@@ -633,10 +640,10 @@ export default function KioskView({
                   <ProductIcon product={product} size="sm" />
                   <div className="cart-row-info">
                     <div className="cart-row-name">{product.name}</div>
-                    <div className="cart-row-sub">₹{product.price} / {product.unit}</div>
+                    <div className="cart-row-sub">{product.price ? `₹${product.price}${product.unit ? ` / ${product.unit}` : ''}` : (product.variant || product.brand || 'Price not set')}</div>
                   </div>
                   <div className="cart-row-right">
-                    <span className="cart-row-total">₹{(product.price * qty).toFixed(0)}</span>
+                    <span className="cart-row-total">{product.price ? `₹${(Number(product.price) * qty).toFixed(0)}` : '—'}</span>
                     <div className="qty-stepper sm">
                       <button type="button" onClick={() => onUpdateQty(product.id, qty - 1)}><Minus size={11} /></button>
                       <span>{qty}</span>

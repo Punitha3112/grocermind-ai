@@ -864,7 +864,7 @@ function App() {
   const archivedChats = useMemo(() => chats.filter(c => c.archived), [chats])
 
   const availableProducts = useMemo(
-    () => products.filter(p => p.isAvailable && p.stock > 0),
+    () => products.filter(p => p.isAvailable && (p.stock === null || p.stock === undefined || p.stock > 0)),
     [products]
   )
   const menuItems = [
@@ -1263,12 +1263,13 @@ function App() {
   }, [])
 
   function addToCart(product) {
-    if (!product || !product.isAvailable || product.stock <= 0) return
+    const hasStock = product?.stock !== null && product?.stock !== undefined
+    if (!product || !product.isAvailable || (hasStock && product.stock <= 0)) return
     setCart(prev => {
       const existing = prev.find(i => i.product.id === product.id)
       if (existing) {
         const nextQty = Math.round((Number(existing.qty) + 1) * 100) / 100
-        if (nextQty > product.stock) return prev
+        if (hasStock && nextQty > product.stock) return prev
         return prev.map(i => i.product.id === product.id ? { product, qty: nextQty } : i)
       }
       return [...prev, { product, qty: 1 }]
