@@ -8,7 +8,7 @@ import BillModal from './BillModal'
 import PaymentQrModal from './PaymentQrModal'
 import { getDiscountInfo, getCartMrpSavings } from '../utils/discounts'
 import ProductIcon, { getProductTheme } from './ProductIcon'
-import { sortCategoriesByAisle, sortProductsSupermarket, getCategoryDisplayLabel } from '../utils/supermarketOrder'
+import { sortCategoriesByAisle, sortProductsSupermarket, getCategoryDisplayLabel, normalizeSearchText } from '../utils/supermarketOrder'
 
 const FESTIVAL_REGEX = /fest|diwali|deepavali|pongal|christmas|xmas|new\s*year|holi|eid|onam|navratri|ugadi|vishu|sankranti|holiday|special|season|mega|celebrat|bonanza/i
 
@@ -130,13 +130,13 @@ export default function KioskView({
   }, [cart])
 
   const filteredProducts = useMemo(() => {
-    const q = search.trim().toLowerCase()
+    const q = normalizeSearchText(search)
     const list = products.filter(p => {
       if (category !== 'All' && p.category !== category) return false
       if (onlyInStock && (!p.isAvailable || (p.stock !== null && p.stock !== undefined && p.stock <= 0))) return false
       if (onlyDiscounted && !getDiscountInfo(p).hasDiscount) return false
       if (q) {
-        const hay = `${p.productCode || ''} ${p.brand || ''} ${p.name} ${p.variant || ''} ${p.category} ${p.subcategory || ''} ${p.description}`.toLowerCase()
+        const hay = normalizeSearchText(`${p.productCode || ''} ${p.brand || ''} ${p.name} ${p.variant || ''} ${p.category} ${p.subcategory || ''} ${p.description}`)
         if (!hay.includes(q)) return false
       }
       return true

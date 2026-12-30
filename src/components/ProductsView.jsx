@@ -4,7 +4,7 @@ import {
 } from 'lucide-react'
 import { getDiscountInfo } from '../utils/discounts'
 import ProductIcon, { getProductTheme } from './ProductIcon'
-import { sortCategoriesByAisle, sortProductsSupermarket, getCategoryDisplayLabel } from '../utils/supermarketOrder'
+import { sortCategoriesByAisle, sortProductsSupermarket, getCategoryDisplayLabel, normalizeSearchText } from '../utils/supermarketOrder'
 
 function getVisualClass(category) {
   const c = String(category || '').toLowerCase()
@@ -126,7 +126,7 @@ export default function ProductsView({
   }, [products])
 
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase()
+    const q = normalizeSearchText(search)
     const list = products.filter(p => {
       if (category !== 'All' && p.category !== category) return false
       if (collection === 'bestsellers' && !p.isBestseller) return false
@@ -142,7 +142,7 @@ export default function ProductsView({
       if (onlyInStock && (!p.isAvailable || (p.stock !== null && p.stock <= 0))) return false
       if (onlyDiscounted && !getDiscountInfo(p).hasDiscount) return false
       if (q) {
-        return `${p.productCode || ''} ${p.name} ${p.brand || ''} ${p.variant || ''} ${p.category} ${p.subcategory || ''} ${p.description}`.toLowerCase().includes(q)
+        return normalizeSearchText(`${p.productCode || ''} ${p.name} ${p.brand || ''} ${p.variant || ''} ${p.category} ${p.subcategory || ''} ${p.description}`).includes(q)
       }
       return true
     })

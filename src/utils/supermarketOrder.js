@@ -42,6 +42,17 @@ export function sortCategoriesByAisle(entries) {
   })
 }
 
+export function normalizeSearchText(value) {
+  return String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/['’`]/g, '')
+    .replace(/[^a-z0-9\s-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
 export function sortProductsSupermarket(list) {
   return [...list].sort((a, b) => {
     const aisleDiff = getAisleRank(a.category) - getAisleRank(b.category)

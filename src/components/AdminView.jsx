@@ -8,7 +8,7 @@ import {
 import BillModal from './BillModal'
 import { getDiscountInfo } from '../utils/discounts'
 import ProductIcon, { getProductTheme } from './ProductIcon'
-import { SUPERMARKET_AISLE_ORDER, sortCategoriesByAisle } from '../utils/supermarketOrder'
+import { SUPERMARKET_AISLE_ORDER, sortCategoriesByAisle, normalizeSearchText } from '../utils/supermarketOrder'
 
 const CATEGORIES = SUPERMARKET_AISLE_ORDER
 
@@ -647,12 +647,12 @@ export default function AdminView({
   }, [products])
 
   const filteredProducts = useMemo(() => {
-    const q = search.trim().toLowerCase()
+    const q = normalizeSearchText(search)
     return products.filter(p => {
       if (lowStockOnly && p.isAvailable && (p.stock === null || p.stock > 12)) return false
       if (catFilter !== 'All' && p.category !== catFilter) return false
       if (q) {
-        return `${p.productCode || ''} ${p.brand || ''} ${p.name} ${p.variant || ''} ${p.category} ${p.subcategory || ''} ${p.badge}`.toLowerCase().includes(q)
+        return normalizeSearchText(`${p.productCode || ''} ${p.brand || ''} ${p.name} ${p.variant || ''} ${p.category} ${p.subcategory || ''} ${p.badge}`).includes(q)
       }
       return true
     })

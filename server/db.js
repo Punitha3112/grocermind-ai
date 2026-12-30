@@ -1170,6 +1170,17 @@ const SEARCH_SYNONYMS = {
     spices: ["masala"]
 };
 
+function normalizeSearchText(value) {
+    return String(value || "")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .replace(/['’`]/g, "")
+        .replace(/[^a-z0-9\s-]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+}
+
 export async function listProducts({ search = "", category = "", availableOnly = false, maxPrice = null } = {}) {
     const sql = getSql();
     if (!sql) return [];
@@ -1200,10 +1211,11 @@ export async function listProducts({ search = "", category = "", availableOnly =
             COALESCE(product_code, ''),
             id ASC
     `;
-    const q = String(search || "").trim().toLowerCase();
+    const qRaw = String(search || "").trim().toLowerCase();
+    const q = normalizeSearchText(qRaw);
     const cat = String(category || "").trim().toLowerCase();
     const tokens = q
-        .replace(/[^a-z0-9\s]/g, " ")
+        .replace(/-/g, " ")
         .split(/\s+/)
         .filter(t => t.length >= 2 && !SEARCH_STOP_WORDS.has(t));
 
@@ -1220,24 +1232,31 @@ export async function listProducts({ search = "", category = "", availableOnly =
 
     const scored = filtered
         .map(p => {
-            const nameL = p.name.toLowerCase();
-            const catL = p.category.toLowerCase();
-            const brandL = String(p.brand || "").toLowerCase();
-            const variantL = String(p.variant || "").toLowerCase();
-            const codeL = String(p.productCode || "").toLowerCase();
-            const badgeL = String(p.badge || "").toLowerCase();
-            const descL = String(p.description || "").toLowerCase();
-            const hay = `${codeL} ${brandL} ${nameL} ${variantL} ${catL} ${badgeL} ${descL} ${p.unit}`.toLowerCase();
+            const nameL = normalizeSearchText(p.name);
+            const catL = normalizeSearchText(p.category);
+            const subcatL = normalizeSearchText(p.subcategory);
+            const brandL = normalizeSearchText(p.brand);
+            const variantL = normalizeSearchText(p.variant);
+            const codeL = normalizeSearchText(p.productCode);
+            const badgeL = normalizeSearchText(p.badge);
+            const descL = normalizeSearchText(p.description);
+            const hay = `${codeL} ${brandL} ${nameL} ${variantL} ${catL} ${subcatL} ${badgeL} ${descL} ${normalizeSearchText(p.unit)}`.trim();
 
             let score = 0;
             if (hay.includes(q)) score += 100;
+            if (codeL && codeL === q) score += 120;
+            if (brandL && brandL.includes(q)) score += 70;
             if (nameL.includes(q)) score += 60;
+            if (variantL && variantL.includes(q)) score += 45;
             if (badgeL && badgeL.includes(q)) score += 50;
 
             for (const tok of tokens) {
-                if (nameL.includes(tok)) score += 25;
+                if (codeL && codeL.includes(tok)) score += 35;
+                else if (nameL.includes(tok)) score += 25;
+                else if (brandL && brandL.includes(tok)) score += 24;
+                else if (variantL && variantL.includes(tok)) score += 20;
                 else if (badgeL && badgeL.includes(tok)) score += 22;
-                else if (catL.includes(tok)) score += 14;
+                else if (catL.includes(tok) || subcatL.includes(tok)) score += 14;
                 else if (descL.includes(tok)) score += 10;
                 else {
                     const syns = SEARCH_SYNONYMS[tok] || [];
