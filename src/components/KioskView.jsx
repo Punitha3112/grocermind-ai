@@ -299,11 +299,11 @@ export default function KioskView({
             {/* HERO BANNER */}
             <div className="kiosk-hero">
               <div className="kiosk-hero-copy">
-                <div className="kiosk-hero-badge"><Flame size={11} /> SELF-ORDER KIOSK · LIVE NEON DB</div>
+                <div className="kiosk-hero-badge"><Flame size={11} /> SELF-ORDER TOUCH DISPLAY · LIVE STORE CATALOG</div>
                 <h2>Tap. Fill Your Basket. Order Fresh.</h2>
                 <p>
-                  KFC-style quick grocery ordering powered by live prices from Neon Postgres.
-                  Scan the QR code below your bill to pay on mobile and generate your invoice.
+                  Built for in-store touchscreens — query products with Grovia AI, tap to add,
+                  and pay via QR code or Pay on Delivery with zero GST billing.
                 </p>
                 <div className="kiosk-hero-actions">
                   {comboDeal && (

@@ -725,6 +725,7 @@ function App() {
   const [loading, setLoading] = useState(false)
   const [dark, setDark] = useState(savedPrefs.dark ?? true)
   const [compactMode, setCompactMode] = useState(savedPrefs.compactMode ?? false)
+  const [touchMode, setTouchMode] = useState(savedPrefs.touchMode ?? false)
   const [showTimestamps, setShowTimestamps] = useState(savedPrefs.showTimestamps ?? true)
   const [selectedLanguage, setSelectedLanguage] = useState(savedPrefs.language ?? 'Auto')
   const [autoSpeak, setAutoSpeak] = useState(savedPrefs.autoSpeak ?? false)
@@ -859,12 +860,12 @@ function App() {
   )
   const cartMrpSavings = useMemo(() => getCartMrpSavings(cart), [cart])
   const suggestions = [
-    { icon: ShoppingBasket, tag: 'LIST', title: 'Shopping list', description: 'Organize your weekly essentials smartly', prompt: 'Help me create a weekly grocery shopping list.' },
-    { icon: Wallet, tag: 'BUDGET', title: 'Smart budget', description: 'Plan groceries and save every week', prompt: 'Help me plan groceries within a budget of ₹2000.' },
-    { icon: CalendarDays, tag: 'PLAN', title: 'Meal planner', description: 'Build balanced 7-day home menus', prompt: 'Suggest a healthy 7-day meal plan.' },
-    { icon: Leaf, tag: 'RECIPE', title: 'Healthy recipes', description: 'Fast, delicious ideas from what you have', prompt: 'Suggest some easy and healthy recipes.' }
+    { icon: ShoppingBasket, tag: 'BUY', title: 'Browse & Buy', description: 'Tap products, compare deals & checkout fast', prompt: 'Show me today’s best deals and popular products I can buy right now.' },
+    { icon: Search, tag: 'QUERY', title: 'Ask About Products', description: 'Check live prices, stock & promo offers', prompt: 'What products and active festival or daily offers are available in the store?' },
+    { icon: Wallet, tag: 'BUDGET', title: 'Smart Budget', description: 'Plan groceries and save every week', prompt: 'Help me plan groceries within a budget of ₹2000.' },
+    { icon: CalendarDays, tag: 'PLAN', title: 'Meal Planner', description: 'Build balanced 7-day home menus', prompt: 'Suggest a healthy 7-day meal plan.' }
   ]
-  const quickChips = ['₹2000 kulla grocery list podu', 'High-protein veg list', '15-min dinner ideas', 'Zero-waste pantry tips']
+  const quickChips = ['Show top deals today', 'Price of Basmati Rice & Milk', '₹2000 kulla grocery list podu', 'Order Weekly Essentials Bucket']
 
   const featureMeta = {
     'Shopping List': {
@@ -1382,8 +1383,8 @@ function App() {
     }
   }
   useEffect(() => {
-    localStorage.setItem('grovia-ui-prefs', JSON.stringify({ dark, compactMode, showTimestamps, language: selectedLanguage, autoSpeak }))
-  }, [dark, compactMode, showTimestamps, selectedLanguage, autoSpeak])
+    localStorage.setItem('grovia-ui-prefs', JSON.stringify({ dark, compactMode, touchMode, showTimestamps, language: selectedLanguage, autoSpeak }))
+  }, [dark, compactMode, touchMode, showTimestamps, selectedLanguage, autoSpeak])
 
   useEffect(() => {
     const el = textareaRef.current; if (!el) return
@@ -1821,7 +1822,7 @@ function App() {
   const menuChat = menuState ? chats.find(c => c.id === menuState.chatId) : null
 
   return (
-    <div className={`app ${dark ? 'dark' : 'light'}`}>
+    <div className={`app ${dark ? 'dark' : 'light'} ${touchMode ? 'touch-kiosk' : ''}`}>
       <style>{`
         @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap');
         * { box-sizing: border-box; }
@@ -2413,49 +2414,6 @@ function App() {
         </nav>
 
         <div className="sidebar-scroll">
-          {/* LIVE AVAILABLE PRODUCTS IN SIDEBAR */}
-          <div className="history-group">
-            <div className="sb-products-list">
-              {availableProducts.length === 0 ? (
-                <div className="history-empty">Loading live products…</div>
-              ) : (
-                availableProducts.slice(0, 12).map(prod => {
-                  const pDisc = getDiscountInfo(prod)
-                  return (
-                    <button
-                      key={prod.id}
-                      type="button"
-                      className="sb-product-row"
-                      onClick={() => {
-                        addToCart(prod)
-                        if (activeView === 'Chat') {
-                          showToast(`Added ${prod.name} (₹${prod.price}) — ready to pay below!`)
-                        } else {
-                          showToast(`Added ${prod.name} (₹${prod.price}) to bag!`)
-                        }
-                      }}
-                      title={`Click to add ${prod.name} (${prod.stock} in stock)${pDisc.hasDiscount ? ` · ${pDisc.percent}% OFF` : ''}`}
-                    >
-                      <span className="sb-prod-emoji">{prod.emoji || '🛒'}</span>
-                      <span className="sb-prod-name">{prod.name}</span>
-                      {pDisc.hasDiscount && <span className="sb-prod-disc">-{pDisc.percent}%</span>}
-                      <span className="sb-prod-price">₹{Number(prod.price).toFixed(0)}</span>
-                    </button>
-                  )
-                })
-              )}
-              {availableProducts.length > 12 && (
-                <button
-                  type="button"
-                  className="sb-view-all-btn"
-                  onClick={() => handleNavClick('Products')}
-                >
-                  + Show all {availableProducts.length} available products →
-                </button>
-              )}
-            </div>
-          </div>
-
           {pinnedChats.length > 0 && (
             <div className="history-group">
               <div className="history-heading-row"><div className="history-heading">PINNED</div></div>
@@ -2662,6 +2620,10 @@ function App() {
                     <span>Compact messages</span>
                     <span className={`opt-toggle ${compactMode ? 'on' : ''}`} />
                   </button>
+                  <button className="opt-row" onClick={() => setTouchMode(p => !p)}>
+                    <span>Touch display mode</span>
+                    <span className={`opt-toggle ${touchMode ? 'on' : ''}`} />
+                  </button>
                   {activeChat && (
                     <>
                       <div className="ctx-divider" />
@@ -2691,7 +2653,7 @@ function App() {
                 {messages.length === 0 ? (
                   <section className="welcome">
                     <div className="orb-stage"><div className="orb-halo" /><div className="orb-orbit" /><div className="orb-core"><ShoppingBasket size={32} /></div></div>
-                    <div className="hero-pill"><Sparkles size={11} /> GROVIA · VOICE · ALL LANGUAGES</div>
+                    <div className="hero-pill"><Sparkles size={11} /> IN-STORE TOUCH DISPLAY · CHAT · QUERY · BUY</div>
                     <div className="suggestions">
                       {suggestions.map(item => {
                         const Icon = item.icon
@@ -3164,6 +3126,7 @@ function App() {
                     <div className="setting-row"><div><strong>Appearance Mode</strong><span>Switch between Dark and Light</span></div><button className="feature-action" style={{ padding: '7px 13px', fontSize: 12 }} onClick={() => setDark(p => !p)}>{dark ? <Sun size={14} /> : <Moon size={14} />} {dark ? 'Light Mode' : 'Dark Mode'}</button></div>
                     <div className="setting-row"><div><strong>Language</strong><span>Current: {currentLang.label}</span></div><span className="setting-badge"><Globe size={13} /> {currentLang.short}</span></div>
                     <div className="setting-row"><div><strong>Always Speak Typed Replies</strong><span>Voice questions always reply by voice automatically</span></div><button className="copy-btn" onClick={() => setAutoSpeak(p => !p)}>{autoSpeak ? 'ON' : 'OFF'}</button></div>
+                    <div className="setting-row"><div><strong>Touch Display Mode</strong><span>Larger buttons &amp; spacing for big store touchscreens</span></div><button className="copy-btn" onClick={() => setTouchMode(p => !p)}>{touchMode ? 'ON' : 'OFF'}</button></div>
                     <div className="setting-row"><div><strong>AI Backend Endpoint</strong><span>{API_BASE || (typeof window !== 'undefined' ? window.location.origin : '')}/api/chat</span></div><span className="setting-badge"><ShieldCheck size={13} /> {!API_BASE || (!API_BASE.includes('localhost') && !API_BASE.includes('127.0.0.1')) ? 'Live' : 'Local'}</span></div>
                     <div className="setting-row"><div><strong>Saved Conversations</strong><span>{chats.length} total ({archivedChats.length} archived)</span></div><button className="copy-btn" onClick={newChat}>New chat</button></div>
                   </div>

@@ -2529,3 +2529,126 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* ---- IN-STORE TOUCH DISPLAY ERGONOMICS ---- */
+button,
+a,
+input,
+select,
+textarea {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.prod-touch-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.prod-touch-actions .ask-ai-link-btn {
+  min-height: 36px;
+  padding: 6px 8px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+/* Explicit Touch Display Mode (toggleable in Display Options / Settings) */
+.app.touch-kiosk .nav-button {
+  min-height: 50px;
+  font-size: 15px;
+  padding: 12px 14px;
+}
+.app.touch-kiosk .new-chat {
+  min-height: 50px;
+  font-size: 15px;
+}
+.app.touch-kiosk .suggestion {
+  padding: 20px;
+  min-height: 126px;
+}
+.app.touch-kiosk .suggestion-body strong {
+  font-size: 17px;
+}
+.app.touch-kiosk .suggestion-body span {
+  font-size: 13.5px;
+}
+.app.touch-kiosk .chip {
+  min-height: 44px;
+  padding: 10px 18px;
+  font-size: 13.5px;
+}
+.app.touch-kiosk .composer textarea {
+  font-size: 16px;
+  min-height: 46px;
+}
+.app.touch-kiosk .send-button,
+.app.touch-kiosk .mic-button,
+.app.touch-kiosk .live-voice-btn {
+  width: 48px;
+  height: 48px;
+}
+.app.touch-kiosk .kiosk-add-btn {
+  min-height: 44px;
+  padding: 0 18px;
+  font-size: 14px;
+}
+.app.touch-kiosk .qty-stepper {
+  height: 44px;
+}
+.app.touch-kiosk .qty-stepper button {
+  width: 36px;
+  height: 36px;
+}
+.app.touch-kiosk .sf-cat-pill {
+  min-height: 42px;
+  padding: 9px 16px;
+  font-size: 13.5px;
+}
+.app.touch-kiosk .pay-opt {
+  min-height: 48px;
+  font-size: 13.5px;
+}
+.app.touch-kiosk .place-order-btn,
+.app.touch-kiosk .chat-bag-btn-qr,
+.app.touch-kiosk .chat-bag-btn-cod {
+  min-height: 48px;
+  font-size: 14px;
+}
+.app.touch-kiosk .prod-touch-actions .ask-ai-link-btn {
+  min-height: 42px;
+  font-size: 12px;
+}
+.app.touch-kiosk .sf-btn-primary,
+.app.touch-kiosk .sf-btn-secondary {
+  min-height: 44px;
+  padding: 0 18px;
+  font-size: 13.5px;
+}
+
+/* Automatic comfortable tap targets on huge store displays (1500px+ wide) */
+@media (min-width: 1500px) {
+  .nav-button {
+    min-height: 44px;
+  }
+  .chip {
+    min-height: 38px;
+    padding: 8px 15px;
+    font-size: 12.5px;
+  }
+  .kiosk-add-btn {
+    min-height: 40px;
+    padding: 0 16px;
+  }
+  .sf-cat-pill {
+    min-height: 38px;
+    padding: 7px 14px;
+  }
+  .prod-touch-actions .ask-ai-link-btn {
+    min-height: 38px;
+  }
+  .pay-opt {
+    min-height: 44px;
+  }
+}

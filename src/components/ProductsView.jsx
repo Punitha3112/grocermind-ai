@@ -281,14 +281,22 @@ export default function ProductsView({
                       )}
                     </div>
                     {!out && (
-                      <button
-                        type="button"
-                        className="ask-ai-link-btn"
-                        style={{ marginTop: 8 }}
-                        onClick={() => onAskGrovia(`Order 1 ${product.name}`)}
-                      >
-                        <Sparkles size={12} /> Quick Order via AI
-                      </button>
+                      <div className="prod-touch-actions">
+                        <button
+                          type="button"
+                          className="ask-ai-link-btn"
+                          onClick={() => onAskGrovia(`Tell me the price, stock, and discount details for ${product.name}.`)}
+                        >
+                          <Search size={12} /> Ask Info
+                        </button>
+                        <button
+                          type="button"
+                          className="ask-ai-link-btn"
+                          onClick={() => onAskGrovia(`Order 1 ${product.name}`)}
+                        >
+                          <Sparkles size={12} /> Quick Order
+                        </button>
+                      </div>
                     )}
                   </div>
                 </article>
