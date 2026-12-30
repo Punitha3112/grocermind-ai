@@ -122,7 +122,7 @@ export default function AuthModal({
                 className="sf-input"
                 value={username}
                 onChange={e => setUsername(e.target.value.replace(/\s+/g, ''))}
-                placeholder="e.g. punitha_v"
+                placeholder="e.g. aarav_24"
                 autoComplete="username"
                 required
               />
@@ -140,7 +140,7 @@ export default function AuthModal({
                     type="email"
                     value={email}
                     onChange={e => setEmail(e.target.value)}
-                    placeholder="you@email.com"
+                    placeholder="name@example.com"
                   />
                 </div>
               </div>
@@ -152,7 +152,7 @@ export default function AuthModal({
                     className="sf-input"
                     value={phone}
                     onChange={e => setPhone(e.target.value)}
-                    placeholder="9876543210"
+                    placeholder="9000012345"
                   />
                 </div>
               </div>
