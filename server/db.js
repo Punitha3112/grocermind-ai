@@ -1046,27 +1046,30 @@ export async function initDb() {
         }
     }
 
-    // Idempotent seed: inserts any missing catalog items without duplicating existing ones
-    let addedProducts = 0;
-    for (const p of SEED_PRODUCTS) {
-        const inserted = await sql`
-            INSERT INTO products (
-                name, category, price, original_price, unit, stock,
-                emoji, description, badge, is_featured, is_available
-            )
-            SELECT
-                ${p.name}, ${p.category}, ${p.price}, ${p.original_price},
-                ${p.unit}, ${p.stock}, ${p.emoji}, ${p.description},
-                ${p.badge || ""}, ${p.is_featured}, ${p.is_available}
-            WHERE NOT EXISTS (
-                SELECT 1 FROM products WHERE LOWER(name) = LOWER(${p.name})
-            )
-            RETURNING id
-        `;
-        if (inserted.length > 0) addedProducts++;
-    }
-    if (addedProducts > 0) {
-        console.log(`[db] Seeded ${addedProducts} new product(s) into Neon`);
+    // Auto-seeding is paused so the store stays empty until new products are added.
+    // Set ENABLE_PRODUCT_SEED=true to re-seed the starter SEED_PRODUCTS catalog.
+    if (process.env.ENABLE_PRODUCT_SEED === "true") {
+        let addedProducts = 0;
+        for (const p of SEED_PRODUCTS) {
+            const inserted = await sql`
+                INSERT INTO products (
+                    name, category, price, original_price, unit, stock,
+                    emoji, description, badge, is_featured, is_available
+                )
+                SELECT
+                    ${p.name}, ${p.category}, ${p.price}, ${p.original_price},
+                    ${p.unit}, ${p.stock}, ${p.emoji}, ${p.description},
+                    ${p.badge || ""}, ${p.is_featured}, ${p.is_available}
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM products WHERE LOWER(name) = LOWER(${p.name})
+                )
+                RETURNING id
+            `;
+            if (inserted.length > 0) addedProducts++;
+        }
+        if (addedProducts > 0) {
+            console.log(`[db] Seeded ${addedProducts} new product(s) into Neon`);
+        }
     }
 
     // Seed promo coupons if missing
