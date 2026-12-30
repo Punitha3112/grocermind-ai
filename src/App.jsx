@@ -791,6 +791,7 @@ function App() {
   })
   const [authModalOpen, setAuthModalOpen] = useState(false)
   const [authModalMode, setAuthModalMode] = useState('register')
+  const [showAccountMenu, setShowAccountMenu] = useState(false)
 
   const [menuState, setMenuState] = useState(null)
   const [showProjectSub, setShowProjectSub] = useState(false)
@@ -806,6 +807,7 @@ function App() {
   const modeRef = useRef(null)
   const langRef = useRef(null)
   const optionsRef = useRef(null)
+  const accountMenuRef = useRef(null)
   const menuRef = useRef(null)
   const searchInputRef = useRef(null)
   const modalInputRef = useRef(null)
@@ -1432,6 +1434,7 @@ function App() {
 
   function handleAuthLogout() {
     setAuthUser(null)
+    setShowAccountMenu(false)
     try {
       localStorage.removeItem('grovia-user-token')
       localStorage.removeItem('grovia-user-profile')
@@ -1456,12 +1459,13 @@ function App() {
       if (showModes && modeRef.current && !modeRef.current.contains(e.target)) setShowModes(false)
       if (showLanguages && langRef.current && !langRef.current.contains(e.target)) setShowLanguages(false)
       if (showOptions && optionsRef.current && !optionsRef.current.contains(e.target)) setShowOptions(false)
+      if (showAccountMenu && accountMenuRef.current && !accountMenuRef.current.contains(e.target)) setShowAccountMenu(false)
             if (menuState && menuRef.current && !menuRef.current.contains(e.target)) { setMenuState(null); setShowProjectSub(false) }
       if (exportMenuIndex !== null && !e.target.closest?.('.export-wrap')) setExportMenuIndex(null)
     }
     window.addEventListener('mousedown', onOutside)
     return () => window.removeEventListener('mousedown', onOutside)
-  }, [showModes, showLanguages, showOptions, menuState, exportMenuIndex])
+  }, [showModes, showLanguages, showOptions, showAccountMenu, menuState, exportMenuIndex])
   useEffect(() => {
     function onKey(e) {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setShowSearch(prev => !prev); return }
@@ -2610,17 +2614,48 @@ function App() {
 
           <div className="top-right">
             {authUser ? (
-              <button
-                type="button"
-                className="topbar-cart-btn"
-                onClick={handleAuthLogout}
-                title={`Signed in as ${authUser.fullName} (@${authUser.username}) — Click to sign out`}
-                style={{ borderColor: 'rgba(0,255,136,0.35)' }}
-              >
-                <User size={13} />
-                <span className="topbar-auth-label">@{authUser.username}</span>
-                <LogOut size={12} style={{ opacity: 0.7 }} />
-              </button>
+              <div className="options-wrap" ref={accountMenuRef}>
+                <button
+                  type="button"
+                  className="topbar-cart-btn"
+                  onClick={() => { setShowAccountMenu(p => !p); setShowOptions(false) }}
+                  title={`Account: ${authUser.fullName} (@${authUser.username})`}
+                  style={{ borderColor: 'rgba(0,255,136,0.35)' }}
+                >
+                  <User size={13} />
+                  <span className="topbar-auth-label">@{authUser.username}</span>
+                  <ChevronDown size={12} style={{ opacity: 0.75 }} />
+                </button>
+                {showAccountMenu && (
+                  <div className="options-popover account-popover">
+                    <div className="account-pop-head">
+                      <div className="avatar" style={{ width: 34, height: 34, fontSize: 14, flexShrink: 0 }}>
+                        {authUser.fullName?.charAt(0)?.toUpperCase() || 'U'}
+                      </div>
+                      <div style={{ minWidth: 0 }}>
+                        <div className="account-pop-name">{authUser.fullName}</div>
+                        <div className="account-pop-handle">@{authUser.username}</div>
+                      </div>
+                    </div>
+                    {(authUser.email || authUser.phone) && (
+                      <div className="account-pop-meta">
+                        {authUser.email && <div>{authUser.email}</div>}
+                        {authUser.phone && <div>{authUser.phone}</div>}
+                      </div>
+                    )}
+                    <div className="ctx-divider" />
+                    <button
+                      type="button"
+                      className="opt-row"
+                      style={{ color: 'var(--danger)' }}
+                      onClick={handleAuthLogout}
+                    >
+                      <span>Sign Out</span>
+                      <LogOut size={14} />
+                    </button>
+                  </div>
+                )}
+              </div>
             ) : (
               <button
                 type="button"
