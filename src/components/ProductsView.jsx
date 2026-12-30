@@ -68,6 +68,9 @@ export default function ProductsView({
     setVariantFilter('All')
   }, [category, brandFilter])
 
+  const hasAnyPrices = useMemo(() => products.some(p => p.price !== null && p.price !== undefined && Number(p.price) > 0), [products])
+  const hasAnyRatings = useMemo(() => products.some(p => p.rating !== null && p.rating !== undefined && Number(p.rating) > 0), [products])
+
   const colCounts = useMemo(() => {
     let best = 0, fresh = 0, top = 0
     for (const p of products) {
@@ -221,12 +224,12 @@ export default function ProductsView({
           </div>
           <select className="sf-select" value={sortBy} onChange={e => setSortBy(e.target.value)}>
             <option value="aisle">Sort: Supermarket Aisles</option>
-            <option value="bestsellers">Best Sellers</option>
-            <option value="rating-desc">Highest Rated</option>
-            <option value="newest">Newest Arrivals</option>
-            <option value="discount-desc">Biggest Discount</option>
-            <option value="price-asc">Price: Low → High</option>
-            <option value="price-desc">Price: High → Low</option>
+            {colCounts.best > 0 && <option value="bestsellers">Best Sellers</option>}
+            {hasAnyRatings && <option value="rating-desc">Highest Rated</option>}
+            {colCounts.fresh > 0 && <option value="newest">Newest Arrivals</option>}
+            {discountStats.count > 0 && <option value="discount-desc">Biggest Discount</option>}
+            {hasAnyPrices && <option value="price-asc">Price: Low → High</option>}
+            {hasAnyPrices && <option value="price-desc">Price: High → Low</option>}
             <option value="name">Name: A → Z</option>
           </select>
           <select className="sf-select" value={brandFilter} onChange={e => setBrandFilter(e.target.value)} aria-label="Filter by brand">
@@ -237,25 +240,31 @@ export default function ProductsView({
               {variants.map(v => <option key={v} value={v}>{v === 'All' ? 'All Variants' : v}</option>)}
             </select>
           )}
-          <select className="sf-select" value={priceBand} onChange={e => setPriceBand(e.target.value)} aria-label="Filter by price">
-            <option value="all">All Prices</option>
-            <option value="u100">Under ₹100</option>
-            <option value="100-300">₹100 – ₹300</option>
-            <option value="300p">₹300+</option>
-          </select>
-          <select className="sf-select" value={String(minRating)} onChange={e => setMinRating(Number(e.target.value))} aria-label="Filter by rating">
-            <option value="0">All Ratings</option>
-            <option value="4.5">4.5★ &amp; up</option>
-            <option value="4">4.0★ &amp; up</option>
-          </select>
-          <button
-            type="button"
-            className="sf-btn-secondary"
-            style={onlyDiscounted ? { borderColor: 'var(--gold)', color: 'var(--gold)' } : undefined}
-            onClick={() => setOnlyDiscounted(p => !p)}
-          >
-            <Tag size={13} /> {onlyDiscounted ? 'Deals Only ✓' : 'Deals Only'}
-          </button>
+          {hasAnyPrices && (
+            <select className="sf-select" value={priceBand} onChange={e => setPriceBand(e.target.value)} aria-label="Filter by price">
+              <option value="all">All Prices</option>
+              <option value="u100">Under ₹100</option>
+              <option value="100-300">₹100 – ₹300</option>
+              <option value="300p">₹300+</option>
+            </select>
+          )}
+          {hasAnyRatings && (
+            <select className="sf-select" value={String(minRating)} onChange={e => setMinRating(Number(e.target.value))} aria-label="Filter by rating">
+              <option value="0">All Ratings</option>
+              <option value="4.5">4.5★ &amp; up</option>
+              <option value="4">4.0★ &amp; up</option>
+            </select>
+          )}
+          {discountStats.count > 0 && (
+            <button
+              type="button"
+              className="sf-btn-secondary"
+              style={onlyDiscounted ? { borderColor: 'var(--gold)', color: 'var(--gold)' } : undefined}
+              onClick={() => setOnlyDiscounted(p => !p)}
+            >
+              <Tag size={13} /> {onlyDiscounted ? 'Deals Only ✓' : 'Deals Only'}
+            </button>
+          )}
           <button
             type="button"
             className="sf-btn-secondary"
@@ -276,9 +285,9 @@ export default function ProductsView({
         <div className="collection-row">
           {[
             { id: 'all', label: 'All Products', icon: Package, count: products.length },
-            { id: 'bestsellers', label: 'Best Sellers', icon: Flame, count: colCounts.best },
-            { id: 'new', label: 'New Arrivals', icon: Sparkles, count: colCounts.fresh },
-            { id: 'toprated', label: 'Top Rated 4.5★', icon: Star, count: colCounts.top },
+            ...(colCounts.best > 0 ? [{ id: 'bestsellers', label: 'Best Sellers', icon: Flame, count: colCounts.best }] : []),
+            ...(colCounts.fresh > 0 ? [{ id: 'new', label: 'New Arrivals', icon: Sparkles, count: colCounts.fresh }] : []),
+            ...(colCounts.top > 0 ? [{ id: 'toprated', label: 'Top Rated 4.5★', icon: Star, count: colCounts.top }] : []),
             { id: 'wishlist', label: 'Wishlist', icon: Heart, count: colCounts.wish }
           ].map(item => {
             const Icon = item.icon

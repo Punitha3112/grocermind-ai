@@ -198,7 +198,7 @@ export default function ProductDetailModal({
                         onClick={() => setQtyInput(String(preset.qty))}
                       >
                         <strong>{preset.label}</strong>
-                        <span>₹{presetPrice.toFixed(presetPrice % 1 === 0 ? 0 : 2)}</span>
+                        {hasPrice && <span>₹{presetPrice.toFixed(presetPrice % 1 === 0 ? 0 : 2)}</span>}
                       </button>
                     )
                   })}

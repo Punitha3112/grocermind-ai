@@ -16,13 +16,17 @@ const EMOJI_PRESETS = ['🧺', '🍿', '💪', '🍲', '🍅', '🧅', '🥔', '
 
 const EMPTY_FORM = {
   id: null,
+  productCode: '',
   name: '',
-  category: 'Fresh Vegetables',
+  brand: '',
+  variant: '',
+  subcategory: '',
+  category: 'Fruits',
   price: '',
   originalPrice: '',
-  unit: 'kg',
-  stock: '50',
-  emoji: '🍅',
+  unit: 'piece',
+  stock: '',
+  emoji: '🛒',
   imageUrl: '',
   description: '',
   badge: '',
@@ -330,6 +334,16 @@ export default function AdminView({
 
   async function saveInlineEdit(productId) {
     if (!inlineEdit || inlineEdit.id !== productId) return
+    const nextPrice = inlineEdit.price === '' ? null : Number(inlineEdit.price)
+    const nextStock = inlineEdit.stock === '' ? null : Math.max(0, Math.floor(Number(inlineEdit.stock)))
+    if (nextPrice !== null && (!Number.isFinite(nextPrice) || nextPrice < 0)) {
+      showToast('Enter a valid non-negative price or leave blank.')
+      return
+    }
+    if (nextStock !== null && !Number.isFinite(nextStock)) {
+      showToast('Enter a valid stock integer or leave blank.')
+      return
+    }
     try {
       const res = await fetch(`${apiBase}/api/admin/products/${productId}`, {
         method: 'PUT',
@@ -338,8 +352,8 @@ export default function AdminView({
           Authorization: `Bearer ${token}`
         },
         body: JSON.stringify({
-          price: Number(inlineEdit.price),
-          stock: Math.max(0, Math.floor(Number(inlineEdit.stock) || 0))
+          price: nextPrice,
+          stock: nextStock
         })
       })
       if (res.status === 401) { logout(); return }
@@ -479,12 +493,16 @@ export default function AdminView({
   function openEditModal(product) {
     setForm({
       id: product.id,
+      productCode: product.productCode || '',
       name: product.name || '',
-      category: product.category || 'Fresh Produce',
-      price: String(product.price ?? ''),
+      brand: product.brand || '',
+      variant: product.variant || '',
+      subcategory: product.subcategory || '',
+      category: product.category || 'Fruits',
+      price: product.price !== null && product.price !== undefined ? String(product.price) : '',
       originalPrice: product.originalPrice !== null && product.originalPrice !== undefined ? String(product.originalPrice) : '',
       unit: product.unit || 'piece',
-      stock: String(product.stock ?? 0),
+      stock: product.stock !== null && product.stock !== undefined ? String(product.stock) : '',
       emoji: product.emoji || '🛒',
       imageUrl: product.imageUrl || '',
       description: product.description || '',
@@ -512,12 +530,16 @@ export default function AdminView({
           Authorization: `Bearer ${token}`
         },
         body: JSON.stringify({
+          productCode: form.productCode.trim(),
           name: form.name.trim(),
+          brand: form.brand.trim(),
+          variant: form.variant.trim(),
+          subcategory: form.subcategory.trim(),
           category: form.category,
-          price: Number(form.price),
+          price: form.price === '' ? null : Number(form.price),
           originalPrice: form.originalPrice === '' ? null : Number(form.originalPrice),
           unit: form.unit.trim() || 'piece',
-          stock: Math.max(0, Math.floor(Number(form.stock) || 0)),
+          stock: form.stock === '' ? null : Math.max(0, Math.floor(Number(form.stock) || 0)),
           emoji: form.emoji.trim() || '🛒',
           imageUrl: form.imageUrl.trim(),
           description: form.description.trim(),
@@ -630,7 +652,7 @@ export default function AdminView({
       if (lowStockOnly && p.isAvailable && (p.stock === null || p.stock > 12)) return false
       if (catFilter !== 'All' && p.category !== catFilter) return false
       if (q) {
-        return `${p.name} ${p.category} ${p.badge}`.toLowerCase().includes(q)
+        return `${p.productCode || ''} ${p.brand || ''} ${p.name} ${p.variant || ''} ${p.category} ${p.subcategory || ''} ${p.badge}`.toLowerCase().includes(q)
       }
       return true
     })
@@ -1064,7 +1086,10 @@ export default function AdminView({
                               <div>
                                 <div style={{ fontWeight: 700 }}>{product.name}</div>
                                 <div style={{ fontSize: 11, color: 'var(--muted)' }}>
-                                  #{product.id} · per {product.unit}
+                                  {product.productCode || `#${product.id}`}
+                                  {product.brand ? ` · ${product.brand}` : ''}
+                                  {product.variant ? ` · ${product.variant}` : ''}
+                                  {product.unit ? ` · per ${product.unit}` : ''}
                                   {product.isFeatured ? ' · ⭐ Featured' : ''}
                                   {product.badge ? ` · ${product.badge}` : ''}
                                 </div>
@@ -1609,9 +1634,55 @@ export default function AdminView({
                   </div>
                 </div>
 
+                <div className="form-2col">
+                  <div className="sf-field">
+                    <label>Product Code</label>
+                    <input
+                      className="sf-input"
+                      value={form.productCode}
+                      onChange={e => setForm(p => ({ ...p, productCode: e.target.value }))}
+                      placeholder="e.g., GM-192"
+                      maxLength={32}
+                    />
+                  </div>
+                  <div className="sf-field">
+                    <label>Brand</label>
+                    <input
+                      className="sf-input"
+                      value={form.brand}
+                      onChange={e => setForm(p => ({ ...p, brand: e.target.value }))}
+                      placeholder="e.g., Cadbury, Lay's"
+                      maxLength={60}
+                    />
+                  </div>
+                </div>
+
+                <div className="form-2col">
+                  <div className="sf-field">
+                    <label>Variant / Flavour</label>
+                    <input
+                      className="sf-input"
+                      value={form.variant}
+                      onChange={e => setForm(p => ({ ...p, variant: e.target.value }))}
+                      placeholder="e.g., Classic Salted, Silk"
+                      maxLength={80}
+                    />
+                  </div>
+                  <div className="sf-field">
+                    <label>Subcategory</label>
+                    <input
+                      className="sf-input"
+                      value={form.subcategory}
+                      onChange={e => setForm(p => ({ ...p, subcategory: e.target.value }))}
+                      placeholder="Optional"
+                      maxLength={60}
+                    />
+                  </div>
+                </div>
+
                 <div className="form-3col">
                   <div className="sf-field">
-                    <label>Selling Price (₹) *</label>
+                    <label>Selling Price (₹)</label>
                     <input
                       className="sf-input"
                       type="number"
@@ -1619,8 +1690,7 @@ export default function AdminView({
                       min="0"
                       value={form.price}
                       onChange={e => setForm(p => ({ ...p, price: e.target.value }))}
-                      placeholder="99"
-                      required
+                      placeholder="Leave blank if unset"
                     />
                   </div>
                   <div className="sf-field">
@@ -1651,14 +1721,14 @@ export default function AdminView({
 
                 <div className="form-2col">
                   <div className="sf-field">
-                    <label>Stock Qty *</label>
+                    <label>Stock Qty</label>
                     <input
                       className="sf-input"
                       type="number"
                       min="0"
                       value={form.stock}
                       onChange={e => setForm(p => ({ ...p, stock: e.target.value }))}
-                      required
+                      placeholder="Leave blank if unset"
                     />
                   </div>
                   <div className="sf-field">
@@ -1696,12 +1766,12 @@ export default function AdminView({
                 </div>
 
                 <div className="sf-field">
-                  <label>Optional Image URL (https://…)</label>
+                  <label>Optional Image URL (/products/... or https://…)</label>
                   <input
                     className="sf-input"
                     value={form.imageUrl}
                     onChange={e => setForm(p => ({ ...p, imageUrl: e.target.value }))}
-                    placeholder="Leave blank to show emoji artwork"
+                    placeholder="Leave blank to show Image unavailable"
                   />
                 </div>
 
@@ -1748,20 +1818,26 @@ export default function AdminView({
                   </div>
                   <div className="product-body">
                     <div className="prod-meta-row">
-                      <span className="prod-cat">{form.category}</span>
-                      <span className="prod-stock-pill">{form.stock || 0} in stock</span>
+                      <span className="prod-cat">{form.brand ? `${form.brand} · ` : ''}{form.category}</span>
+                      <span className="prod-stock-pill">{form.stock !== '' ? `${form.stock} in stock` : 'Stock unset'}</span>
                     </div>
                     <h3 className="product-name">{form.name || 'Product Name'}</h3>
-                    <p className="product-desc">{form.description || 'Short appetizing description…'}</p>
+                    <p className="product-desc">{form.description || form.variant || 'Short product description…'}</p>
                     <div className="product-footer">
                       <div className="price-stack">
-                        {previewMrp > previewPrice && previewPrice > 0 && (
-                          <span className="price-mrp">₹{previewMrp.toFixed(0)}</span>
+                        {form.price !== '' && previewPrice > 0 ? (
+                          <>
+                            {previewMrp > previewPrice && (
+                              <span className="price-mrp">₹{previewMrp.toFixed(0)}</span>
+                            )}
+                            <span className="price-now">
+                              ₹{previewPrice.toFixed(0)}
+                              <span className="price-unit"> / {form.unit || 'pc'}</span>
+                            </span>
+                          </>
+                        ) : (
+                          <span className="price-unset">Price not set</span>
                         )}
-                        <span className="price-now">
-                          ₹{previewPrice.toFixed(0)}
-                          <span className="price-unit"> / {form.unit || 'pc'}</span>
-                        </span>
                       </div>
                       <span className="kiosk-add-btn" style={{ pointerEvents: 'none' }}><Plus size={14} /> Add</span>
                     </div>

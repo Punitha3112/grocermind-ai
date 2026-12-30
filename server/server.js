@@ -136,11 +136,15 @@ function validateProductPayload(body, isUpdate = false) {
         out.category = category;
     }
     if (!isUpdate || body.price !== undefined) {
-        const price = Number(body.price);
-        if (!Number.isFinite(price) || price < 0 || price > 100000) {
-            throw new Error("Price must be a valid non-negative number.");
+        if (body.price === null || body.price === "") {
+            out.price = null;
+        } else {
+            const price = Number(body.price);
+            if (!Number.isFinite(price) || price < 0 || price > 100000) {
+                throw new Error("Price must be a valid non-negative number.");
+            }
+            out.price = Math.round(price * 100) / 100;
         }
-        out.price = Math.round(price * 100) / 100;
     }
     if (body.originalPrice !== undefined) {
         if (body.originalPrice === null || body.originalPrice === "") {
@@ -157,19 +161,35 @@ function validateProductPayload(body, isUpdate = false) {
         out.unit = String(body.unit || "piece").trim().slice(0, 24) || "piece";
     }
     if (!isUpdate || body.stock !== undefined) {
-        const stock = Math.floor(Number(body.stock ?? 50));
-        if (!Number.isFinite(stock) || stock < 0 || stock > 100000) {
-            throw new Error("Stock must be a non-negative integer.");
+        if (body.stock === null || body.stock === "") {
+            out.stock = null;
+        } else {
+            const stock = Math.floor(Number(body.stock));
+            if (!Number.isFinite(stock) || stock < 0 || stock > 100000) {
+                throw new Error("Stock must be a non-negative integer.");
+            }
+            out.stock = stock;
         }
-        out.stock = stock;
+    }
+    if (body.productCode !== undefined) {
+        out.productCode = String(body.productCode || "").trim().slice(0, 32);
+    }
+    if (body.brand !== undefined) {
+        out.brand = String(body.brand || "").trim().slice(0, 60);
+    }
+    if (body.variant !== undefined) {
+        out.variant = String(body.variant || "").trim().slice(0, 80);
+    }
+    if (body.subcategory !== undefined) {
+        out.subcategory = String(body.subcategory || "").trim().slice(0, 60);
     }
     if (body.emoji !== undefined || !isUpdate) {
         out.emoji = String(body.emoji || "🛒").trim().slice(0, 8) || "🛒";
     }
     if (body.imageUrl !== undefined || !isUpdate) {
         const url = String(body.imageUrl || "").trim();
-        if (url && !/^https?:\/\//i.test(url)) {
-            throw new Error("Image URL must start with http:// or https://");
+        if (url && !/^(https?:\/\/|\/(?!\/))/i.test(url)) {
+            throw new Error("Image URL must start with https://, http://, or a local path like /products/...");
         }
         out.imageUrl = url.slice(0, 500);
     }
@@ -367,9 +387,13 @@ async function buildMemoryContext() {
         const sampleItems = catalog
             .slice(0, 30)
             .map(p => {
-                const badgePart = p.badge ? ` | promo:${p.badge}` : "";
-                const statusPart = !p.isAvailable || p.stock <= 0 ? " [OUT]" : "";
-                return `${p.emoji} ${p.name} [${p.category}${badgePart}]: ₹${p.price}/${p.unit}${statusPart}`;
+                const brandPart = p.brand ? `${p.brand} · ` : "";
+                const variantPart = p.variant ? ` (${p.variant})` : "";
+                const pricePart = p.price !== null && p.price !== undefined && Number(p.price) > 0
+                    ? `₹${p.price}${p.unit ? `/${p.unit}` : ""}`
+                    : "Price not set";
+                const outPart = !p.isAvailable || (p.stock !== null && p.stock !== undefined && p.stock <= 0) ? " [OUT]" : "";
+                return `[${p.productCode || p.id}] ${brandPart}${p.name}${variantPart} [${p.category}]: ${pricePart}${outPart}`;
             })
             .join("\n  ");
         storeSnapshot = `${catalog.length} live supermarket products across ${catCounts.size} categories: ${catSummary}.\n  Featured sample (ALWAYS call search_store_catalog to look up any of the ${catalog.length} items!):\n  ${sampleItems}`;
@@ -827,15 +851,19 @@ async function executeTool(name, rawArgs = {}, sideEffects = null) {
                     count: items.length,
                     products: items.slice(0, 20).map(p => ({
                         id: p.id,
+                        productCode: p.productCode,
                         name: p.name,
+                        brand: p.brand,
+                        variant: p.variant,
                         category: p.category,
+                        subcategory: p.subcategory,
                         price: p.price,
                         originalPrice: p.originalPrice,
                         unit: p.unit,
                         stock: p.stock,
                         isAvailable: p.isAvailable,
-                        badge: p.badge,
-                        emoji: p.emoji
+                        imageAvailable: Boolean(p.imageUrl),
+                        badge: p.badge
                     }))
                 };
             }

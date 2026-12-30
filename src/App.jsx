@@ -876,6 +876,10 @@ function App() {
     () => Math.round(cart.reduce((s, item) => s + Number(item.product?.price || 0) * (item.qty || 0), 0) * 100) / 100,
     [cart]
   )
+  const cartUnpricedCount = useMemo(
+    () => cart.filter(i => i.product?.price === null || i.product?.price === undefined || Number(i.product.price) <= 0).length,
+    [cart]
+  )
   const cartMrpSavings = useMemo(() => getCartMrpSavings(cart), [cart])
   const suggestions = [
     { icon: ShoppingBasket, tag: 'AISLES', title: 'Fresh Vegetables & Fruits', description: 'Shop carrots, tomatoes, potatoes, onions & fruits', prompt: 'Show me fresh vegetables and fruits with prices and discounts.' },
@@ -1192,12 +1196,14 @@ function App() {
       if (res.ok && data.ok) {
         const list = data.products || []
         setProducts(list)
-        // Refresh cart snapshots with latest prices/stock
+        // Refresh cart snapshots with latest prices/stock (keep items when stock is unset/null!)
         setCart(prev => prev
           .map(entry => {
             const live = list.find(p => p.id === entry.product?.id)
-            if (!live || !live.isAvailable || live.stock <= 0) return null
-            return { product: live, qty: Math.min(entry.qty, live.stock) }
+            if (!live || !live.isAvailable) return null
+            const hasStock = live.stock !== null && live.stock !== undefined
+            if (hasStock && live.stock <= 0) return null
+            return { product: live, qty: hasStock ? Math.min(entry.qty, live.stock) : entry.qty }
           })
           .filter(Boolean)
         )
@@ -1397,11 +1403,13 @@ function App() {
       const next = [...prev]
       for (const line of order.items || []) {
         const live = byId.get(line.productId)
-        if (!live || !live.isAvailable || live.stock <= 0) continue
+        if (!live || !live.isAvailable) continue
+        const hasStock = live.stock !== null && live.stock !== undefined
+        if (hasStock && live.stock <= 0) continue
         const existingIdx = next.findIndex(i => i.product.id === live.id)
-        const desiredQty = Math.min(line.qty || 1, live.stock)
+        const desiredQty = hasStock ? Math.min(line.qty || 1, live.stock) : (line.qty || 1)
         if (existingIdx >= 0) {
-          next[existingIdx] = { product: live, qty: Math.min(next[existingIdx].qty + desiredQty, live.stock) }
+          next[existingIdx] = { product: live, qty: hasStock ? Math.min(next[existingIdx].qty + desiredQty, live.stock) : (next[existingIdx].qty + desiredQty) }
         } else {
           next.push({ product: live, qty: desiredQty })
         }
@@ -3027,11 +3035,13 @@ function App() {
                         <ShoppingBag size={14} />
                         <span>Express Checkout</span>
                         <span className="chat-bag-pill">{cartCount} item{cartCount === 1 ? '' : 's'}</span>
-                        <strong className="chat-bag-total">₹{cartSubtotal.toFixed(0)}</strong>
+                        <strong className="chat-bag-total">
+                          {cartUnpricedCount > 0 ? (cartSubtotal > 0 ? `₹${cartSubtotal.toFixed(0)}+` : 'Price not set') : `₹${cartSubtotal.toFixed(0)}`}
+                        </strong>
                         {cartMrpSavings > 0 && (
                           <span className="prod-save-pill">Save ₹{cartMrpSavings.toFixed(0)}</span>
                         )}
-                        <span className="chat-bag-nogst">Zero GST</span>
+                        <span className="chat-bag-nogst">{cartUnpricedCount > 0 ? `${cartUnpricedCount} unpriced` : 'Zero GST'}</span>
                       </div>
                       <div className="chat-bag-head-actions">
                         <button
@@ -3059,7 +3069,11 @@ function App() {
                         <div key={product.id} className="chat-bag-chip">
                           <ProductIcon product={product} size="xs" />
                           <span className="chat-bag-chip-name">{product.name}</span>
-                          <span className="chat-bag-chip-price">₹{(Number(product.price) * qty).toFixed(0)}</span>
+                          <span className="chat-bag-chip-price">
+                            {product.price !== null && product.price !== undefined && Number(product.price) > 0
+                              ? `₹${(Number(product.price) * qty).toFixed(0)}`
+                              : '—'}
+                          </span>
                           <span className="chat-bag-qty">
                             <button
                               type="button"
@@ -3088,16 +3102,22 @@ function App() {
                         type="button"
                         className="chat-bag-btn-qr"
                         onClick={handleChatCheckoutQr}
-                        disabled={Boolean(chatCheckingOut)}
+                        disabled={Boolean(chatCheckingOut) || cartUnpricedCount > 0}
+                        title={cartUnpricedCount > 0 ? 'Set real prices in /admin before generating a bill' : undefined}
                       >
                         <QrCode size={14} />
-                        {chatCheckingOut === 'qr' ? 'Creating QR…' : `Pay with QR · ₹${cartSubtotal.toFixed(0)}`}
+                        {chatCheckingOut === 'qr'
+                          ? 'Creating QR…'
+                          : cartUnpricedCount > 0
+                            ? 'Price Pending'
+                            : `Pay with QR · ₹${cartSubtotal.toFixed(0)}`}
                       </button>
                       <button
                         type="button"
                         className="chat-bag-btn-cod"
                         onClick={handleChatCheckoutCod}
-                        disabled={Boolean(chatCheckingOut)}
+                        disabled={Boolean(chatCheckingOut) || cartUnpricedCount > 0}
+                        title={cartUnpricedCount > 0 ? 'Set real prices in /admin before placing order' : undefined}
                       >
                         <Truck size={14} />
                         {chatCheckingOut === 'cod' ? 'Placing Order…' : 'Pay on Delivery'}

@@ -1210,9 +1210,9 @@ export async function listProducts({ search = "", category = "", availableOnly =
     const filtered = rows
         .map(formatProductRow)
         .filter(p => {
-            if (availableOnly && (!p.isAvailable || p.stock <= 0)) return false;
+            if (availableOnly && (!p.isAvailable || (p.stock !== null && p.stock !== undefined && p.stock <= 0))) return false;
             if (cat && cat !== "all" && p.category.toLowerCase() !== cat) return false;
-            if (typeof maxPrice === "number" && !Number.isNaN(maxPrice) && p.price > maxPrice) return false;
+            if (typeof maxPrice === "number" && !Number.isNaN(maxPrice) && p.price !== null && p.price > maxPrice) return false;
             return true;
         });
 
@@ -1222,9 +1222,12 @@ export async function listProducts({ search = "", category = "", availableOnly =
         .map(p => {
             const nameL = p.name.toLowerCase();
             const catL = p.category.toLowerCase();
+            const brandL = String(p.brand || "").toLowerCase();
+            const variantL = String(p.variant || "").toLowerCase();
+            const codeL = String(p.productCode || "").toLowerCase();
             const badgeL = String(p.badge || "").toLowerCase();
             const descL = String(p.description || "").toLowerCase();
-            const hay = `${nameL} ${catL} ${badgeL} ${descL} ${p.unit}`.toLowerCase();
+            const hay = `${codeL} ${brandL} ${nameL} ${variantL} ${catL} ${badgeL} ${descL} ${p.unit}`.toLowerCase();
 
             let score = 0;
             if (hay.includes(q)) score += 100;
@@ -1262,16 +1265,21 @@ export async function createProduct(input) {
     if (!sql) throw new Error("Database not configured.");
     const rows = await sql`
         INSERT INTO products (
-            name, category, price, original_price, unit, stock,
+            product_code, name, category, subcategory, brand, variant,
+            price, original_price, unit, stock,
             emoji, image_url, description, badge, is_featured, is_available
         )
         VALUES (
+            ${input.productCode || null},
             ${input.name},
             ${input.category},
-            ${input.price},
+            ${input.subcategory || ""},
+            ${input.brand || ""},
+            ${input.variant || ""},
+            ${input.price ?? null},
             ${input.originalPrice ?? null},
             ${input.unit || "piece"},
-            ${input.stock ?? 50},
+            ${input.stock ?? null},
             ${input.emoji || "🛒"},
             ${input.imageUrl || ""},
             ${input.description || ""},
@@ -1291,8 +1299,12 @@ export async function updateProduct(id, input) {
     if (!existing) return null;
 
     const merged = {
+        productCode: input.productCode !== undefined ? (input.productCode || null) : (existing.productCode || null),
         name: input.name !== undefined ? input.name : existing.name,
         category: input.category !== undefined ? input.category : existing.category,
+        subcategory: input.subcategory !== undefined ? input.subcategory : (existing.subcategory || ""),
+        brand: input.brand !== undefined ? input.brand : (existing.brand || ""),
+        variant: input.variant !== undefined ? input.variant : (existing.variant || ""),
         price: input.price !== undefined ? input.price : existing.price,
         originalPrice: input.originalPrice !== undefined ? input.originalPrice : existing.originalPrice,
         unit: input.unit !== undefined ? input.unit : existing.unit,
@@ -1308,8 +1320,12 @@ export async function updateProduct(id, input) {
     const rows = await sql`
         UPDATE products
         SET
+            product_code = ${merged.productCode},
             name = ${merged.name},
             category = ${merged.category},
+            subcategory = ${merged.subcategory},
+            brand = ${merged.brand},
+            variant = ${merged.variant},
             price = ${merged.price},
             original_price = ${merged.originalPrice ?? null},
             unit = ${merged.unit},
@@ -1564,11 +1580,14 @@ export async function createOrder({ customerName, customerPhone, orderType, paym
         if (!product.isAvailable) {
             throw new Error(`"${product.name}" is currently unavailable.`);
         }
-        if (product.stock < qty) {
+        if (product.price === null || product.price === undefined || Number(product.price) <= 0) {
+            throw new Error(`Price is not set yet for "${product.name}". Ask the owner to set prices in /admin before placing an order.`);
+        }
+        if (product.stock !== null && product.stock !== undefined && product.stock < qty) {
             throw new Error(`Only ${product.stock} left in stock for "${product.name}".`);
         }
 
-        const lineTotal = Math.round(product.price * qty * 100) / 100;
+        const lineTotal = Math.round(Number(product.price) * qty * 100) / 100;
         subtotal += lineTotal;
         verifiedItems.push({
             productId: product.id,
@@ -1614,7 +1633,8 @@ export async function createOrder({ customerName, customerPhone, orderType, paym
         const deduct = Math.max(1, Math.round(Number(line.qty) || 1));
         await sql`
             UPDATE products
-            SET stock = GREATEST(0, stock - ${deduct}), updated_at = NOW()
+            SET stock = CASE WHEN stock IS NULL THEN NULL ELSE GREATEST(0, stock - ${deduct}) END,
+                updated_at = NOW()
             WHERE id = ${line.productId}
         `;
     }
@@ -1727,8 +1747,13 @@ export async function createPaymentSession({ customerName, customerPhone, orderT
         const product = byId.get(pid);
         if (!product) throw new Error(`Product #${pid} is no longer in the catalog.`);
         if (!product.isAvailable) throw new Error(`"${product.name}" is currently unavailable.`);
-        if (product.stock < qty) throw new Error(`Only ${product.stock} left in stock for "${product.name}".`);
-        const lineTotal = Math.round(product.price * qty * 100) / 100;
+        if (product.price === null || product.price === undefined || Number(product.price) <= 0) {
+            throw new Error(`Price is not set yet for "${product.name}". Ask the owner to set prices in /admin before paying.`);
+        }
+        if (product.stock !== null && product.stock !== undefined && product.stock < qty) {
+            throw new Error(`Only ${product.stock} left in stock for "${product.name}".`);
+        }
+        const lineTotal = Math.round(Number(product.price) * qty * 100) / 100;
         subtotal += lineTotal;
         verifiedItems.push({
             productId: product.id,
@@ -1928,11 +1953,11 @@ export async function getDashboardStats() {
     const [prodStats] = await sql`
         SELECT
             COUNT(*)::int AS total_products,
-            COUNT(*) FILTER (WHERE is_available = TRUE AND stock > 0)::int AS active_products,
-            COUNT(*) FILTER (WHERE stock > 0 AND stock <= 12)::int AS low_stock,
-            COUNT(*) FILTER (WHERE stock = 0 OR is_available = FALSE)::int AS out_of_stock,
+            COUNT(*) FILTER (WHERE is_available = TRUE AND (stock IS NULL OR stock > 0))::int AS active_products,
+            COUNT(*) FILTER (WHERE stock IS NOT NULL AND stock > 0 AND stock <= 12)::int AS low_stock,
+            COUNT(*) FILTER (WHERE (stock IS NOT NULL AND stock = 0) OR is_available = FALSE)::int AS out_of_stock,
             COUNT(DISTINCT category)::int AS categories,
-            COALESCE(ROUND(AVG(price), 2), 0)::float AS avg_price
+            COALESCE(ROUND(AVG(price) FILTER (WHERE price IS NOT NULL AND price > 0), 2), 0)::float AS avg_price
         FROM products
     `;
 

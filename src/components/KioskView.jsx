@@ -133,10 +133,10 @@ export default function KioskView({
     const q = search.trim().toLowerCase()
     const list = products.filter(p => {
       if (category !== 'All' && p.category !== category) return false
-      if (onlyInStock && (!p.isAvailable || p.stock <= 0)) return false
+      if (onlyInStock && (!p.isAvailable || (p.stock !== null && p.stock !== undefined && p.stock <= 0))) return false
       if (onlyDiscounted && !getDiscountInfo(p).hasDiscount) return false
       if (q) {
-        const hay = `${p.name} ${p.category} ${p.description} ${p.badge}`.toLowerCase()
+        const hay = `${p.productCode || ''} ${p.brand || ''} ${p.name} ${p.variant || ''} ${p.category} ${p.subcategory || ''} ${p.description}`.toLowerCase()
         if (!hay.includes(q)) return false
       }
       return true
@@ -145,14 +145,19 @@ export default function KioskView({
     if (sortBy === 'discount-desc') {
       return [...list].sort((a, b) => getDiscountInfo(b).percent - getDiscountInfo(a).percent || getDiscountInfo(b).savings - getDiscountInfo(a).savings)
     }
-    if (sortBy === 'price-asc') return [...list].sort((a, b) => a.price - b.price)
-    if (sortBy === 'price-desc') return [...list].sort((a, b) => b.price - a.price)
+    if (sortBy === 'price-asc') {
+      return [...list].sort((a, b) => Number(a.price ?? 9999999) - Number(b.price ?? 9999999))
+    }
+    if (sortBy === 'price-desc') {
+      return [...list].sort((a, b) => Number(b.price ?? -1) - Number(a.price ?? -1))
+    }
     if (sortBy === 'name') return [...list].sort((a, b) => a.name.localeCompare(b.name))
     return sortProductsSupermarket(list)
   }, [products, category, onlyInStock, onlyDiscounted, search, sortBy])
 
   const mrpSavings = useMemo(() => getCartMrpSavings(cart), [cart])
-  const discountedCount = useMemo(() => products.filter(p => getDiscountInfo(p).hasDiscount).length, [products])
+  const hasAnyPrices = useMemo(() => products.some(p => p.price !== null && p.price !== undefined && Number(p.price) > 0), [products])
+  const discountedCount = useMemo(() => products.filter(p => p.price !== null && p.price > 0 && getDiscountInfo(p).hasDiscount).length, [products])
 
   const subtotal = useMemo(
     () => Math.round(cart.reduce((s, item) => s + Number(item.product?.price || 0) * item.qty, 0) * 100) / 100,
@@ -172,9 +177,14 @@ export default function KioskView({
   const grandTotal = useMemo(() => Math.max(0, Math.round((subtotal - discountAmount) * 100) / 100), [subtotal, discountAmount])
   const totalUnits = useMemo(() => cart.reduce((s, item) => s + (item.qty > 0 ? 1 : 0), 0), [cart])
 
+  const unpricedCount = useMemo(
+    () => cart.filter(i => i.product?.price === null || i.product?.price === undefined || Number(i.product.price) <= 0).length,
+    [cart]
+  )
+
   const comboDeal = useMemo(() => {
-    const inStock = products.filter(p => p.isAvailable && p.stock > 0 && p.category !== 'Combo Meals')
-    return sortProductsSupermarket(inStock)[0] || products.find(p => p.isAvailable && p.stock > 0) || null
+    const inStock = products.filter(p => p.isAvailable && (p.stock === null || p.stock === undefined || p.stock > 0))
+    return sortProductsSupermarket(inStock)[0] || null
   }, [products])
 
   async function applyCouponCode(codeOverride) {
@@ -274,12 +284,14 @@ export default function KioskView({
     if (!coupon) return
     setCouponInput(coupon.code)
     setCouponError('')
-    if (cart.length > 0 && subtotal >= Number(coupon.minOrder || 0)) {
+    if (cart.length > 0 && unpricedCount === 0 && subtotal >= Number(coupon.minOrder || 0)) {
       applyCouponCode(coupon.code)
       return
     }
     navigator.clipboard?.writeText(coupon.code).catch(() => {})
-    if (cart.length === 0) {
+    if (unpricedCount > 0) {
+      showToast(`Code ${coupon.code} copied! Some items in your bag don't have prices set yet.`)
+    } else if (cart.length === 0) {
       showToast(`Code ${coupon.code} copied! Add ₹${coupon.minOrder || 0}+ to apply.`)
     } else {
       const need = Math.max(1, Math.ceil(Number(coupon.minOrder || 0) - subtotal))
@@ -289,11 +301,15 @@ export default function KioskView({
 
   function handleAskGroviaFromCart() {
     if (cart.length === 0) {
-      onAskGrovia('Suggest a smart ₹500 grocery combo from our live store catalog.')
+      onAskGrovia('Suggest popular grocery items from our live store catalog.')
       return
     }
     const listText = cart.map(i => `${i.qty}× ${i.product.name}`).join(', ')
-    onAskGrovia(`I have ${listText} (₹${grandTotal}) in my kiosk cart. Suggest recipes I can make and any missing essentials from the store!`)
+    if (unpricedCount > 0) {
+      onAskGrovia(`I have ${listText} in my kiosk bag (prices are not set yet for ${unpricedCount} item(s)). Tell me about these products and suggest complementary items from the store!`)
+    } else {
+      onAskGrovia(`I have ${listText} (₹${grandTotal}) in my kiosk cart. Suggest recipes I can make and any missing essentials from the store!`)
+    }
   }
 
   return (
@@ -318,7 +334,7 @@ export default function KioskView({
                       className="sf-btn-primary"
                       onClick={() => { onAddToCart(comboDeal); showToast(`Added ${comboDeal.name}`) }}
                     >
-                      <Plus size={15} /> Quick Add: {comboDeal.name} (₹{comboDeal.price})
+                      <Plus size={15} /> Quick Add: {comboDeal.name}{comboDeal.price ? ` (₹${comboDeal.price})` : ''}
                     </button>
                   )}
                   <button
@@ -431,20 +447,22 @@ export default function KioskView({
 
               <select className="sf-select" value={sortBy} onChange={e => setSortBy(e.target.value)}>
                 <option value="aisle">Sort: Supermarket Aisles</option>
-                <option value="discount-desc">Biggest Discount</option>
-                <option value="price-asc">Price: Low → High</option>
-                <option value="price-desc">Price: High → Low</option>
+                {discountedCount > 0 && <option value="discount-desc">Biggest Discount</option>}
+                {hasAnyPrices && <option value="price-asc">Price: Low → High</option>}
+                {hasAnyPrices && <option value="price-desc">Price: High → Low</option>}
                 <option value="name">Name: A → Z</option>
               </select>
 
-              <button
-                type="button"
-                className={`sf-btn-secondary ${onlyDiscounted ? 'active' : ''}`}
-                style={onlyDiscounted ? { borderColor: 'var(--gold)', color: 'var(--gold)' } : undefined}
-                onClick={() => setOnlyDiscounted(p => !p)}
-              >
-                <Tag size={13} /> {onlyDiscounted ? `Deals (${discountedCount}) ✓` : `Deals (${discountedCount})`}
-              </button>
+              {discountedCount > 0 && (
+                <button
+                  type="button"
+                  className={`sf-btn-secondary ${onlyDiscounted ? 'active' : ''}`}
+                  style={onlyDiscounted ? { borderColor: 'var(--gold)', color: 'var(--gold)' } : undefined}
+                  onClick={() => setOnlyDiscounted(p => !p)}
+                >
+                  <Tag size={13} /> {onlyDiscounted ? `Deals (${discountedCount}) ✓` : `Deals (${discountedCount})`}
+                </button>
+              )}
 
               <button
                 type="button"
@@ -479,8 +497,8 @@ export default function KioskView({
             {loadingProducts && products.length === 0 ? (
               <div className="empty-state">
                 <Package size={32} style={{ color: 'var(--green)' }} />
-                <h3>Loading live catalog from Neon…</h3>
-                <p>Fetching fresh prices and stock counts.</p>
+                <h3>Loading live catalog…</h3>
+                <p>Fetching product details and availability.</p>
               </div>
             ) : filteredProducts.length === 0 ? (
               <div className="empty-state">
@@ -647,7 +665,7 @@ export default function KioskView({
                     <div className="qty-stepper sm">
                       <button type="button" onClick={() => onUpdateQty(product.id, qty - 1)}><Minus size={11} /></button>
                       <span>{qty}</span>
-                      <button type="button" onClick={() => onUpdateQty(product.id, qty + 1)} disabled={qty >= product.stock}>
+                      <button type="button" onClick={() => onUpdateQty(product.id, qty + 1)} disabled={product.stock !== null && product.stock !== undefined && qty >= product.stock}>
                         <Plus size={11} />
                       </button>
                     </div>
@@ -737,27 +755,36 @@ export default function KioskView({
                   <span>− ₹{mrpSavings.toFixed(2)}</span>
                 </div>
               )}
-              <div className="bill-row"><span>Subtotal</span><span>₹{subtotal.toFixed(2)}</span></div>
+              <div className="bill-row">
+                <span>Subtotal</span>
+                <span>{unpricedCount > 0 ? (subtotal > 0 ? `₹${subtotal.toFixed(2)}+` : 'Pending') : `₹${subtotal.toFixed(2)}`}</span>
+              </div>
               {discountAmount > 0 && (
                 <div className="bill-row disc">
                   <span>Coupon ({appliedCoupon?.code})</span>
                   <span>− ₹{discountAmount.toFixed(2)}</span>
                 </div>
               )}
-              <div className="bill-row total"><span>Total</span><span>₹{grandTotal.toFixed(2)}</span></div>
+              <div className="bill-row total">
+                <span>Total</span>
+                <span>{unpricedCount > 0 ? 'Price not set' : `₹${grandTotal.toFixed(2)}`}</span>
+              </div>
             </div>
 
             <button
               type="button"
               className="place-order-btn"
-              disabled={cart.length === 0 || placing}
+              disabled={cart.length === 0 || placing || unpricedCount > 0}
+              title={unpricedCount > 0 ? 'Prices are not set yet for some items in your bag' : undefined}
               onClick={handlePlaceOrder}
             >
               {placing
                 ? 'Processing…'
-                : paymentMethod === 'Pay on Delivery'
-                  ? <>Place Order (Pay on Delivery) · ₹{grandTotal.toFixed(0)} <ArrowRight size={16} /></>
-                  : <>Place Order &amp; Show QR · ₹{grandTotal.toFixed(0)} <ArrowRight size={16} /></>}
+                : unpricedCount > 0
+                  ? <>Prices Pending ({unpricedCount} item{unpricedCount === 1 ? '' : 's'})</>
+                  : paymentMethod === 'Pay on Delivery'
+                    ? <>Place Order (Pay on Delivery) · ₹{grandTotal.toFixed(0)} <ArrowRight size={16} /></>
+                    : <>Place Order &amp; Show QR · ₹{grandTotal.toFixed(0)} <ArrowRight size={16} /></>}
             </button>
 
             <button type="button" className="ask-ai-link-btn" onClick={handleAskGroviaFromCart}>
@@ -770,7 +797,7 @@ export default function KioskView({
       {/* MOBILE FLOATING CART BUTTON */}
       <button type="button" className="mobile-cart-fab" onClick={() => setMobileCartOpen(true)}>
         <ShoppingBag size={16} />
-        <span>Bag ({totalUnits}) · ₹{grandTotal.toFixed(0)}</span>
+        <span>{unpricedCount > 0 ? `Bag (${totalUnits}) · Pending` : `Bag (${totalUnits}) · ₹${grandTotal.toFixed(0)}`}</span>
       </button>
 
       {/* BILL & SCANNABLE MOBILE QR PAYMENT MODAL */}
