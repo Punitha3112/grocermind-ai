@@ -33,7 +33,13 @@ import {
     listChatsFromDb,
     upsertChatInDb,
     deleteChatFromDb,
-    getDashboardStats
+    getDashboardStats,
+    createCustomerUser,
+    getCustomerByUsername,
+    getCustomerById,
+    touchCustomerLogin,
+    listCustomerUsers,
+    deleteCustomerUser
 } from "./db.js";
 
 dotenv.config();
@@ -88,11 +94,29 @@ function verifyAdminToken(token) {
     }
 }
 
+function createUserToken(user) {
+    const payload = {
+        uid: user.id,
+        sub: user.username,
+        role: "customer",
+        exp: Date.now() + 30 * 24 * 60 * 60 * 1000
+    };
+    const encoded = base64UrlEncode(JSON.stringify(payload));
+    const sig = crypto.createHmac("sha256", TOKEN_SECRET).update(encoded).digest("base64url");
+    return `${encoded}.${sig}`;
+}
+
+function verifyUserToken(token) {
+    const payload = verifyAdminToken(token);
+    if (!payload || payload.role !== "customer" || !payload.uid) return null;
+    return payload;
+}
+
 function requireAdmin(req, res, next) {
     const authHeader = req.headers.authorization || "";
     const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
     const payload = verifyAdminToken(token);
-    if (!payload) {
+    if (!payload || payload.role === "customer") {
         return res.status(401).json({ ok: false, error: "Admin login required or session expired." });
     }
     req.admin = payload;
@@ -337,20 +361,22 @@ async function buildMemoryContext() {
     let activeCouponsSnapshot = "None active.";
     try {
         const catalog = await listProducts();
-        const categories = [...new Set(catalog.map(p => p.category))];
-        const allItems = catalog
-            .slice(0, 100)
+        const catCounts = new Map();
+        for (const p of catalog) catCounts.set(p.category, (catCounts.get(p.category) || 0) + 1);
+        const catSummary = Array.from(catCounts.entries()).map(([k, v]) => `${k} (${v})`).join(", ");
+        const sampleItems = catalog
+            .slice(0, 30)
             .map(p => {
                 const badgePart = p.badge ? ` | promo:${p.badge}` : "";
                 const statusPart = !p.isAvailable || p.stock <= 0 ? " [OUT]" : "";
                 return `${p.emoji} ${p.name} [${p.category}${badgePart}]: ₹${p.price}/${p.unit}${statusPart}`;
             })
             .join("\n  ");
-        storeSnapshot = `${catalog.length} live products across [${categories.join(", ")}]:\n  ${allItems}`;
+        storeSnapshot = `${catalog.length} live supermarket products across ${catCounts.size} categories: ${catSummary}.\n  Featured sample (ALWAYS call search_store_catalog to look up any of the ${catalog.length} items!):\n  ${sampleItems}`;
         const orders = await listOrders(5);
         if (orders.length > 0) {
             recentOrdersSnapshot = orders
-                .map(o => `${o.orderCode} (${o.customerName}, ${o.orderType}, ₹${o.total}, ${o.status})`)
+                .map(o => `${o.orderCode} (${o.customerName}, ${o.orderType}, ${o.paymentMethod || "UPI"}, ₹${o.total})`)
                 .join("; ");
         }
         const coupons = await listCoupons({ activeOnly: true });
@@ -817,7 +843,7 @@ async function executeTool(name, rawArgs = {}, sideEffects = null) {
             case "get_order_history": {
                 const orders = await listOrders(Math.min(Number(args.limit) || 5, 20));
                 const totalSpent = Math.round(
-                    orders.filter(o => o.status !== "Cancelled").reduce((s, o) => s + o.total, 0) * 100
+                    orders.reduce((s, o) => s + Number(o.total || 0), 0) * 100
                 ) / 100;
                 return { ok: true, count: orders.length, totalSpent, orders };
             }
@@ -1672,6 +1698,84 @@ app.delete(["/admin/chats/:id", "/api/admin/chats/:id"], requireAdmin, async (re
     } catch (err) {
         console.error("DELETE /admin/chats/:id error:", err);
         res.status(500).json({ ok: false, error: err.message || "Failed to delete chat." });
+    }
+});
+
+app.post(["/auth/register", "/api/auth/register"], async (req, res) => {
+    try {
+        const { fullName, username, email, phone, password } = req.body || {};
+        const user = await createCustomerUser({ fullName, username, email, phone, password });
+        const token = createUserToken(user);
+        res.status(201).json({ ok: true, token, user });
+    } catch (err) {
+        console.error("POST /auth/register error:", err);
+        res.status(400).json({ ok: false, error: err.message || "Registration failed." });
+    }
+});
+
+app.post(["/auth/login", "/api/auth/login"], async (req, res) => {
+    try {
+        const { username, password } = req.body || {};
+        const rawUser = String(username || "").trim().toLowerCase();
+        const rawPass = String(password || "");
+        if (!rawUser || !rawPass) {
+            return res.status(400).json({ ok: false, error: "Username and password are required." });
+        }
+        const record = await getCustomerByUsername(rawUser);
+        if (!record || !verifyPassword(rawPass, record.password_hash)) {
+            return res.status(401).json({ ok: false, error: "Invalid username or password." });
+        }
+        await touchCustomerLogin(record.id);
+        const user = {
+            id: record.id,
+            fullName: record.full_name,
+            username: record.username,
+            email: record.email || "",
+            phone: record.phone || "",
+            createdAt: record.created_at,
+            lastLoginAt: new Date().toISOString()
+        };
+        const token = createUserToken(user);
+        res.json({ ok: true, token, user });
+    } catch (err) {
+        console.error("POST /auth/login error:", err);
+        res.status(500).json({ ok: false, error: err.message || "Login failed." });
+    }
+});
+
+app.get(["/auth/me", "/api/auth/me"], async (req, res) => {
+    try {
+        const authHeader = req.headers.authorization || "";
+        const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+        const payload = verifyUserToken(token);
+        if (!payload) return res.status(401).json({ ok: false, error: "Not signed in." });
+        const user = await getCustomerById(payload.uid);
+        if (!user) return res.status(401).json({ ok: false, error: "Account not found." });
+        res.json({ ok: true, user });
+    } catch (err) {
+        console.error("GET /auth/me error:", err);
+        res.status(500).json({ ok: false, error: err.message || "Could not verify session." });
+    }
+});
+
+app.get(["/admin/customers", "/api/admin/customers"], requireAdmin, async (req, res) => {
+    try {
+        const customers = await listCustomerUsers(req.query.limit || 200);
+        res.json({ ok: true, customers });
+    } catch (err) {
+        console.error("GET /admin/customers error:", err);
+        res.status(500).json({ ok: false, error: err.message || "Failed to load registered users." });
+    }
+});
+
+app.delete(["/admin/customers/:id", "/api/admin/customers/:id"], requireAdmin, async (req, res) => {
+    try {
+        const deleted = await deleteCustomerUser(req.params.id);
+        if (!deleted) return res.status(404).json({ ok: false, error: "User not found." });
+        res.json({ ok: true, deleted: true });
+    } catch (err) {
+        console.error("DELETE /admin/customers/:id error:", err);
+        res.status(500).json({ ok: false, error: err.message || "Failed to delete user." });
     }
 });
 

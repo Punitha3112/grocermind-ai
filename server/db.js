@@ -895,6 +895,19 @@ export async function initDb() {
     `;
 
     await sql`
+        CREATE TABLE IF NOT EXISTS customer_users (
+            id SERIAL PRIMARY KEY,
+            full_name TEXT NOT NULL,
+            username TEXT UNIQUE NOT NULL,
+            email TEXT DEFAULT '',
+            phone TEXT DEFAULT '',
+            password_hash TEXT NOT NULL,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            last_login_at TIMESTAMPTZ
+        )
+    `;
+
+    await sql`
         CREATE TABLE IF NOT EXISTS orders (
             id SERIAL PRIMARY KEY,
             order_code TEXT UNIQUE NOT NULL,
@@ -911,7 +924,7 @@ export async function initDb() {
             sgst NUMERIC(10, 2) NOT NULL DEFAULT 0,
             tax NUMERIC(10, 2) NOT NULL DEFAULT 0,
             total NUMERIC(10, 2) NOT NULL,
-            status TEXT NOT NULL DEFAULT 'Preparing',
+            status TEXT NOT NULL DEFAULT 'Recorded',
             notes TEXT DEFAULT '',
             created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
@@ -1585,7 +1598,7 @@ export async function createOrder({ customerName, customerPhone, orderType, paym
             ${sgst},
             ${tax},
             ${total},
-            'Preparing',
+            'Recorded',
             ${String(notes || "").trim().slice(0, 250)}
         )
         RETURNING *
@@ -1872,9 +1885,8 @@ export async function getDashboardStats() {
     const [orderStats] = await sql`
         SELECT
             COUNT(*)::int AS total_orders,
-            COUNT(*) FILTER (WHERE status = 'Preparing')::int AS preparing_orders,
-            COALESCE(ROUND(SUM(total) FILTER (WHERE status <> 'Cancelled'), 2), 0)::float AS revenue,
-            COALESCE(ROUND(AVG(total) FILTER (WHERE status <> 'Cancelled'), 2), 0)::float AS avg_order_value
+            COALESCE(ROUND(SUM(total), 2), 0)::float AS revenue,
+            COALESCE(ROUND(AVG(total), 2), 0)::float AS avg_order_value
         FROM orders
     `;
 
@@ -1890,6 +1902,10 @@ export async function getDashboardStats() {
         SELECT COUNT(*)::int AS total_invoices FROM invoices
     `;
 
+    const [userStats] = await sql`
+        SELECT COUNT(*)::int AS total_users FROM customer_users
+    `;
+
     return {
         totalProducts: prodStats?.total_products || 0,
         activeProducts: prodStats?.active_products || 0,
@@ -1898,11 +1914,102 @@ export async function getDashboardStats() {
         categories: prodStats?.categories || 0,
         avgPrice: prodStats?.avg_price || 0,
         totalOrders: orderStats?.total_orders || 0,
-        preparingOrders: orderStats?.preparing_orders || 0,
         revenue: orderStats?.revenue || 0,
         avgOrderValue: orderStats?.avg_order_value || 0,
         totalChats: chatStats?.total_chats || 0,
         activeCoupons: couponStats?.active_coupons || 0,
-        totalInvoices: invStats?.total_invoices || 0
+        totalInvoices: invStats?.total_invoices || 0,
+        totalUsers: userStats?.total_users || 0
     };
+}
+
+// ============================================
+// CUSTOMER REGISTRATION & LOGIN (NEON)
+// ============================================
+
+function formatCustomerRow(row) {
+    if (!row) return null;
+    return {
+        id: row.id,
+        fullName: row.full_name,
+        username: row.username,
+        email: row.email || "",
+        phone: row.phone || "",
+        createdAt: row.created_at,
+        lastLoginAt: row.last_login_at
+    };
+}
+
+export async function createCustomerUser({ fullName, username, email = "", phone = "", password }) {
+    const sql = getSql();
+    if (!sql) throw new Error("Database not configured.");
+    const cleanUsername = String(username || "").trim().toLowerCase();
+    const cleanName = String(fullName || "").trim();
+    if (cleanName.length < 2) throw new Error("Full name must be at least 2 characters.");
+    if (!/^[a-z0-9_.-]{3,30}$/.test(cleanUsername)) {
+        throw new Error("Username must be 3–30 characters (letters, numbers, _, ., -).");
+    }
+    if (String(password || "").length < 6) {
+        throw new Error("Password must be at least 6 characters.");
+    }
+    const existing = await sql`SELECT id FROM customer_users WHERE LOWER(username) = ${cleanUsername} LIMIT 1`;
+    if (existing.length > 0) {
+        throw new Error("That username is already taken. Try another one!");
+    }
+    const passwordHash = hashPassword(password);
+    const rows = await sql`
+        INSERT INTO customer_users (full_name, username, email, phone, password_hash, last_login_at)
+        VALUES (${cleanName}, ${cleanUsername}, ${String(email || "").trim()}, ${String(phone || "").trim()}, ${passwordHash}, NOW())
+        RETURNING id, full_name, username, email, phone, created_at, last_login_at
+    `;
+    return formatCustomerRow(rows[0]);
+}
+
+export async function getCustomerByUsername(username) {
+    const sql = getSql();
+    if (!sql) return null;
+    const clean = String(username || "").trim().toLowerCase();
+    if (!clean) return null;
+    const rows = await sql`SELECT * FROM customer_users WHERE LOWER(username) = ${clean} LIMIT 1`;
+    return rows[0] || null;
+}
+
+export async function getCustomerById(id) {
+    const sql = getSql();
+    if (!sql) return null;
+    const numId = Number(id);
+    if (!Number.isInteger(numId) || numId <= 0) return null;
+    const rows = await sql`
+        SELECT id, full_name, username, email, phone, created_at, last_login_at
+        FROM customer_users
+        WHERE id = ${numId}
+        LIMIT 1
+    `;
+    return formatCustomerRow(rows[0]);
+}
+
+export async function touchCustomerLogin(id) {
+    const sql = getSql();
+    if (!sql) return;
+    await sql`UPDATE customer_users SET last_login_at = NOW() WHERE id = ${Number(id)}`;
+}
+
+export async function listCustomerUsers(limit = 200) {
+    const sql = getSql();
+    if (!sql) return [];
+    const safeLimit = Math.min(Math.max(Number(limit) || 200, 1), 500);
+    const rows = await sql`
+        SELECT id, full_name, username, email, phone, created_at, last_login_at
+        FROM customer_users
+        ORDER BY created_at DESC
+        LIMIT ${safeLimit}
+    `;
+    return rows.map(formatCustomerRow);
+}
+
+export async function deleteCustomerUser(id) {
+    const sql = getSql();
+    if (!sql) throw new Error("Database not configured.");
+    const rows = await sql`DELETE FROM customer_users WHERE id = ${Number(id)} RETURNING id`;
+    return rows.length > 0;
 }

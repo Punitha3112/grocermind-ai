@@ -60,7 +60,7 @@ export default function OrderHistoryView({
   }, [chats, search])
 
   const totalSpent = useMemo(
-    () => orders.filter(o => o.status !== 'Cancelled').reduce((s, o) => s + Number(o.total || 0), 0),
+    () => orders.reduce((s, o) => s + Number(o.total || 0), 0),
     [orders]
   )
 
@@ -100,7 +100,7 @@ export default function OrderHistoryView({
           <div className="kpi-card">
             <div className="kpi-label"><span>Total Spent</span><Wallet size={14} /></div>
             <div className="kpi-value">₹{totalSpent.toFixed(0)}</div>
-            <div className="kpi-sub">Excl. cancelled</div>
+            <div className="kpi-sub">All recorded bills</div>
           </div>
           <div className="kpi-card">
             <div className="kpi-label"><span>AI Conversations</span><MessageSquare size={14} /></div>
@@ -144,18 +144,16 @@ export default function OrderHistoryView({
             </div>
           ) : (
             <div className="history-list">
-              {filteredOrders.map(order => {
-                const statusClass = String(order.status || 'preparing').toLowerCase()
-                return (
+              {filteredOrders.map(order => (
                   <div key={order.id} className="order-card">
                     <div className="order-card-top">
                       <div>
                         <div className="order-code">{order.invoiceNumber || order.orderCode} <span style={{ fontSize: 12, color: 'var(--muted)', fontWeight: 500 }}>· {order.orderCode}</span></div>
                         <div className="order-meta">
-                          {order.customerName}{order.customerPhone ? ` (${order.customerPhone})` : ''} · {order.orderType} · {order.paymentMethod || 'UPI'} · {formatDateTime(order.createdAt)}
+                          {order.customerName}{order.customerPhone ? ` (${order.customerPhone})` : ''} · {order.orderType} · {formatDateTime(order.createdAt)}
                         </div>
                       </div>
-                      <span className={`status-chip ${statusClass}`}>{order.status}</span>
+                      <span className="status-chip completed">{order.paymentMethod || 'UPI'}</span>
                     </div>
 
                     <div className="order-items-strip">
@@ -191,8 +189,7 @@ export default function OrderHistoryView({
                       </div>
                     </div>
                   </div>
-                )
-              })}
+              ))}
             </div>
           )
         )}
@@ -238,8 +235,7 @@ export default function OrderHistoryView({
                       {lastMsg}
                     </p>
                   </div>
-                )
-              })}
+              ))}
             </div>
           )
         )}

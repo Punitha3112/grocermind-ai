@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect } from 'react'
 import {
   Search, Plus, Minus, ShoppingBag, Package, RefreshCw, X, ArrowRight, Sparkles, Tag, Percent
 } from 'lucide-react'
@@ -31,6 +31,11 @@ export default function ProductsView({
   const [onlyInStock, setOnlyInStock] = useState(false)
   const [onlyDiscounted, setOnlyDiscounted] = useState(false)
   const [sortBy, setSortBy] = useState('featured')
+  const [visibleCount, setVisibleCount] = useState(48)
+
+  useEffect(() => {
+    setVisibleCount(48)
+  }, [search, category, onlyInStock, onlyDiscounted, sortBy])
 
   const categories = useMemo(() => {
     const counts = new Map()
@@ -208,8 +213,9 @@ export default function ProductsView({
             </button>
           </div>
         ) : (
+          <>
           <div className="kiosk-grid">
-            {filtered.map(product => {
+            {filtered.slice(0, visibleCount).map(product => {
               const inBag = cartMap.get(product.id) || 0
               const out = !product.isAvailable || product.stock <= 0
               const low = !out && product.stock <= 12
@@ -289,6 +295,25 @@ export default function ProductsView({
               )
             })}
           </div>
+          {filtered.length > visibleCount && (
+            <div style={{ display: 'flex', justifyContent: 'center', gap: 10, padding: '18px 0 8px' }}>
+              <button
+                type="button"
+                className="sf-btn-primary"
+                onClick={() => setVisibleCount(c => c + 48)}
+              >
+                Load More Products ({filtered.length - visibleCount} remaining)
+              </button>
+              <button
+                type="button"
+                className="sf-btn-secondary"
+                onClick={() => setVisibleCount(filtered.length)}
+              >
+                Show All ({filtered.length})
+              </button>
+            </div>
+          )}
+          </>
         )}
       </div>
     </div>

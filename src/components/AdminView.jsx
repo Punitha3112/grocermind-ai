@@ -3,7 +3,7 @@ import {
   ShieldCheck, Lock, Eye, EyeOff, Plus, Pencil, Trash2,
   Package, ReceiptText, Wallet, AlertTriangle, LogOut,
   Search, X, RefreshCw, KeyRound, MessageSquare, Check,
-  Tag, Download, Printer, ChevronDown, ChevronUp, Percent
+  Tag, Download, Printer, ChevronDown, ChevronUp, Percent, Users
 } from 'lucide-react'
 import BillModal from './BillModal'
 import { getDiscountInfo } from '../utils/discounts'
@@ -91,7 +91,9 @@ export default function AdminView({
   const [stats, setStats] = useState(null)
   const [orders, setOrders] = useState([])
   const [chats, setChats] = useState([])
+  const [customers, setCustomers] = useState([])
   const [coupons, setCoupons] = useState([])
+  const [visibleProdRows, setVisibleProdRows] = useState(50)
   const [historySearch, setHistorySearch] = useState('')
   const [expandedChatId, setExpandedChatId] = useState(null)
   const [loadingDash, setLoadingDash] = useState(false)
@@ -145,6 +147,7 @@ export default function AdminView({
     setStats(null)
     setOrders([])
     setChats([])
+    setCustomers([])
     if (!silent) showToast('Signed out of Admin')
   }, [showToast])
 
@@ -153,23 +156,25 @@ export default function AdminView({
     setLoadingDash(true)
     try {
       const headers = { Authorization: `Bearer ${activeToken}` }
-      const [sRes, oRes, cRes, hRes] = await Promise.all([
+      const [sRes, oRes, cRes, hRes, uRes] = await Promise.all([
         fetch(`${apiBase}/api/admin/stats`, { headers }),
         fetch(`${apiBase}/api/admin/orders`, { headers }),
         fetch(`${apiBase}/api/admin/coupons`, { headers }),
-        fetch(`${apiBase}/api/admin/chats`, { headers })
+        fetch(`${apiBase}/api/admin/chats`, { headers }),
+        fetch(`${apiBase}/api/admin/customers`, { headers })
       ])
-      if (sRes.status === 401 || oRes.status === 401 || cRes.status === 401 || hRes.status === 401) {
+      if (sRes.status === 401 || oRes.status === 401 || cRes.status === 401 || hRes.status === 401 || uRes.status === 401) {
         logout(true)
         return
       }
-      const [sData, oData, cData, hData] = await Promise.all([
-        sRes.json(), oRes.json(), cRes.json(), hRes.json()
+      const [sData, oData, cData, hData, uData] = await Promise.all([
+        sRes.json(), oRes.json(), cRes.json(), hRes.json(), uRes.json()
       ])
       if (sData.ok) setStats(sData.stats)
       if (oData.ok) setOrders(oData.orders || [])
       if (cData.ok) setCoupons(cData.coupons || [])
       if (hData.ok) setChats(hData.chats || [])
+      if (uData.ok) setCustomers(uData.customers || [])
     } catch {
       showToast('Failed to load admin metrics')
     } finally {
@@ -626,6 +631,29 @@ export default function AdminView({
     }
   }
 
+  async function handleDeleteCustomer(cust) {
+    if (!window.confirm(`Delete user account @${cust.username}?`)) return
+    try {
+      const res = await fetch(`${apiBase}/api/admin/customers/${cust.id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` }
+      })
+      if (res.status === 401) { logout(); return }
+      if (!res.ok) throw new Error('Delete failed')
+      setCustomers(prev => prev.filter(u => u.id !== cust.id))
+      showToast(`Deleted user @${cust.username}`)
+      loadDashboard(token)
+    } catch (err) {
+      showToast(err.message)
+    }
+  }
+
+  const allCategoryOptions = useMemo(() => {
+    const s = new Set(CATEGORIES)
+    for (const p of products) if (p.category) s.add(p.category)
+    return Array.from(s).sort((a, b) => a.localeCompare(b))
+  }, [products])
+
   const filteredProducts = useMemo(() => {
     const q = search.trim().toLowerCase()
     return products.filter(p => {
@@ -639,7 +667,7 @@ export default function AdminView({
   }, [products, search, catFilter, lowStockOnly])
 
   const revenueBreakdown = useMemo(() => {
-    const valid = orders.filter(o => o.status !== 'Cancelled')
+    const valid = orders
     const byPay = { UPI: 0, Card: 0, Cash: 0, 'Pay on Delivery': 0 }
     let discounts = 0
     const itemTotals = new Map()
@@ -795,6 +823,9 @@ export default function AdminView({
               <button type="button" className={`sf-tab ${tab === 'history' ? 'active' : ''}`} onClick={() => setTab('history')}>
                 <MessageSquare size={14} /> AI History ({chats.length})
               </button>
+              <button type="button" className={`sf-tab ${tab === 'users' ? 'active' : ''}`} onClick={() => setTab('users')}>
+                <Users size={14} /> Users ({customers.length})
+              </button>
               <button type="button" className={`sf-tab ${tab === 'coupons' ? 'active' : ''}`} onClick={() => setTab('coupons')}>
                 <Tag size={14} /> Coupons ({coupons.length})
               </button>
@@ -838,7 +869,7 @@ export default function AdminView({
           >
             <div className="kpi-label"><span>Orders</span><ReceiptText size={14} /></div>
             <div className="kpi-value">{stats?.totalOrders ?? orders.length}</div>
-            <div className="kpi-sub">{stats?.preparingOrders ?? 0} preparing →</div>
+            <div className="kpi-sub">Saved in Neon →</div>
           </button>
           <button
             type="button"
@@ -878,7 +909,7 @@ export default function AdminView({
               </div>
               <select className="sf-select" value={catFilter} onChange={e => setCatFilter(e.target.value)}>
                 <option value="All">All Categories</option>
-                {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
+                {allCategoryOptions.map(c => <option key={c} value={c}>{c}</option>)}
               </select>
               <button
                 type="button"
@@ -1043,7 +1074,7 @@ export default function AdminView({
                       </td>
                     </tr>
                   ) : (
-                    filteredProducts.map(product => {
+                    filteredProducts.slice(0, visibleProdRows).map(product => {
                       const isEditingInline = inlineEdit?.id === product.id
                       return (
                         <tr key={product.id}>
@@ -1178,6 +1209,16 @@ export default function AdminView({
                 </tbody>
               </table>
             </div>
+            {filteredProducts.length > visibleProdRows && (
+              <div style={{ display: 'flex', justifyContent: 'center', gap: 10, padding: '14px 0 4px' }}>
+                <button type="button" className="sf-btn-primary" onClick={() => setVisibleProdRows(r => r + 50)}>
+                  Load More ({filteredProducts.length - visibleProdRows} remaining)
+                </button>
+                <button type="button" className="sf-btn-secondary" onClick={() => setVisibleProdRows(filteredProducts.length)}>
+                  Show All ({filteredProducts.length})
+                </button>
+              </div>
+            )}
           </>
         )}
 
@@ -1189,7 +1230,7 @@ export default function AdminView({
                 <div className="rev-panel-head">
                   <div>
                     <h3>Live Revenue Breakdown</h3>
-                    <p>{revenueBreakdown.count} active bill(s) · excl. cancelled orders</p>
+                    <p>{revenueBreakdown.count} recorded bill(s) · zero GST</p>
                   </div>
                   <button type="button" className="mini-icon-btn" onClick={() => setShowRevenuePanel(false)} title="Close breakdown">
                     <X size={16} />
@@ -1221,7 +1262,7 @@ export default function AdminView({
             <div className="empty-state">
               <ReceiptText size={32} style={{ color: 'var(--green)' }} />
               <h3>No orders yet</h3>
-              <p>Orders placed from the Kiosk will appear here for live status management.</p>
+              <p>Orders placed from the Kiosk or Chat will appear here with bills and payment info.</p>
             </div>
           ) : (
             <div className="history-list">
@@ -1234,17 +1275,7 @@ export default function AdminView({
                         {order.customerName} · {order.orderType} · {formatDateTime(order.createdAt)}
                       </div>
                     </div>
-                    <select
-                      className="sf-select"
-                      style={{ height: 34 }}
-                      value={order.status}
-                      onChange={e => handleOrderStatus(order.id, e.target.value)}
-                    >
-                      <option value="Preparing">Preparing</option>
-                      <option value="Ready">Ready</option>
-                      <option value="Completed">Completed</option>
-                      <option value="Cancelled">Cancelled</option>
-                    </select>
+                    <span className="status-chip completed">{order.paymentMethod || 'UPI'}</span>
                   </div>
                   <div className="order-items-strip">
                     {(order.items || []).map((line, i) => (
@@ -1377,6 +1408,50 @@ export default function AdminView({
             </div>
           )
         })()}
+
+        {/* TAB: REGISTERED USERS (NEON customer_users) */}
+        {tab === 'users' && (
+          <div className="admin-table-wrap">
+            <table className="admin-table">
+              <thead>
+                <tr>
+                  <th>User</th>
+                  <th>Username</th>
+                  <th>Email / Phone</th>
+                  <th>Registered</th>
+                  <th>Last Login</th>
+                  <th style={{ textAlign: 'right' }}>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {customers.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} style={{ textAlign: 'center', padding: 30, color: 'var(--muted)' }}>
+                      No registered users yet. Accounts created via <strong>Register</strong> appear here live from Neon Postgres.
+                    </td>
+                  </tr>
+                ) : (
+                  customers.map(u => (
+                    <tr key={u.id}>
+                      <td style={{ fontWeight: 700 }}>{u.fullName}</td>
+                      <td><span className="order-item-tag">@{u.username}</span></td>
+                      <td style={{ fontSize: 12, color: 'var(--muted)' }}>
+                        {u.email || '—'}{u.phone ? ` · ${u.phone}` : ''}
+                      </td>
+                      <td style={{ fontSize: 12 }}>{formatDateTime(u.createdAt)}</td>
+                      <td style={{ fontSize: 12 }}>{formatDateTime(u.lastLoginAt)}</td>
+                      <td style={{ textAlign: 'right' }}>
+                        <button type="button" className="mini-act danger" onClick={() => handleDeleteCustomer(u)} title="Delete user">
+                          <Trash2 size={14} />
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
 
         {/* TAB 3: COUPONS CRUD */}
         {tab === 'coupons' && (
@@ -1549,7 +1624,7 @@ export default function AdminView({
                       value={form.category}
                       onChange={e => setForm(p => ({ ...p, category: e.target.value }))}
                     >
-                      {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
+                      {allCategoryOptions.map(c => <option key={c} value={c}>{c}</option>)}
                     </select>
                   </div>
                   <div className="sf-field">

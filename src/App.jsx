@@ -11,7 +11,7 @@ import {
   ArchiveRestore, Trash2, MoreHorizontal, Search,
   SlidersHorizontal, Download, Mic, MicOff,
   Volume2, VolumeX, Globe, AudioLines,
-  Store, ShoppingBag, ReceiptText, QrCode, Truck
+  Store, ShoppingBag, ReceiptText, QrCode, Truck, LogIn, LogOut, User
 } from 'lucide-react'
 import KioskView from './components/KioskView'
 import ProductsView from './components/ProductsView'
@@ -19,6 +19,7 @@ import BillModal from './components/BillModal'
 import PaymentQrModal from './components/PaymentQrModal'
 import AdminView from './components/AdminView'
 import MobilePayView from './components/MobilePayView'
+import AuthModal from './components/AuthModal'
 import { getDiscountInfo, getCartMrpSavings } from './utils/discounts'
 import './styles/storefront.css'
 
@@ -784,6 +785,9 @@ function App() {
   const [chatPaySession, setChatPaySession] = useState(null)
   const [chatBillOrder, setChatBillOrder] = useState(null)
   const [chatCheckingOut, setChatCheckingOut] = useState('')
+  const [authUser, setAuthUser] = useState(null)
+  const [authModalOpen, setAuthModalOpen] = useState(false)
+  const [authModalMode, setAuthModalMode] = useState('register')
 
   const [menuState, setMenuState] = useState(null)
   const [showProjectSub, setShowProjectSub] = useState(false)
@@ -1274,7 +1278,8 @@ function App() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          customerName: 'Chat Customer',
+          customerName: authUser?.fullName || 'Chat Customer',
+          customerPhone: authUser?.phone || '',
           orderType: 'Pickup',
           paymentMethod: 'UPI',
           notes: 'Express QR checkout from Grovia Chat',
@@ -1314,7 +1319,8 @@ function App() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          customerName: 'Chat Customer',
+          customerName: authUser?.fullName || 'Chat Customer',
+          customerPhone: authUser?.phone || '',
           orderType: 'Delivery',
           paymentMethod: 'Pay on Delivery',
           notes: 'Express Pay on Delivery from Grovia Chat',
@@ -1381,6 +1387,53 @@ function App() {
     const el = textareaRef.current; if (!el) return
     el.style.height = 'auto'; el.style.height = `${Math.min(el.scrollHeight, 140)}px`
   }, [message])
+
+  // Verify saved customer session against Neon Postgres
+  useEffect(() => {
+    if (isAdminRoute() || getPaySessionIdFromUrl()) return
+    const saved = localStorage.getItem('grovia-user-token')
+    if (!saved) {
+      if (!sessionStorage.getItem('grovia-auth-dismissed')) {
+        setAuthModalMode('register')
+        setAuthModalOpen(true)
+      }
+      return
+    }
+    fetch(`${API_BASE}/api/auth/me`, { headers: { Authorization: `Bearer ${saved}` } })
+      .then(r => (r.ok ? r.json() : Promise.reject()))
+      .then(d => {
+        if (d?.ok && d.user) {
+          setAuthUser(d.user)
+        } else {
+          throw new Error('expired')
+        }
+      })
+      .catch(() => {
+        localStorage.removeItem('grovia-user-token')
+        setAuthUser(null)
+      })
+  }, [])
+
+  function handleAuthSuccess(user, token, mode) {
+    setAuthUser(user)
+    try {
+      localStorage.setItem('grovia-user-token', token)
+      sessionStorage.setItem('grovia-auth-dismissed', '1')
+    } catch { /* ignore */ }
+    setAuthModalOpen(false)
+    showToast(mode === 'register' ? `Welcome @${user.username}! Saved to Neon Postgres.` : `Signed in as @${user.username}`)
+  }
+
+  function handleAuthLogout() {
+    setAuthUser(null)
+    try { localStorage.removeItem('grovia-user-token') } catch { /* ignore */ }
+    showToast('Signed out')
+  }
+
+  function closeAuthModal() {
+    setAuthModalOpen(false)
+    try { sessionStorage.setItem('grovia-auth-dismissed', '1') } catch { /* ignore */ }
+  }
 
   useEffect(() => {
     if (!loading && activeView === 'Chat' && !voiceModeOpen && !showSearch && !renameModal && !projectModal) focusComposer()
@@ -2452,9 +2505,35 @@ function App() {
           <button className={`nav-button ${activeView === 'Settings' ? 'active' : ''}`} onClick={() => handleNavClick('Settings')}>
             <Settings size={17} /><span>Settings</span>
           </button>
-          <div className="profile">
-            <div className="avatar">G</div>
-            <div><div className="profile-name">GrocerMind User</div><div className="profile-sub">Personal workspace</div></div>
+          <div
+            className="profile"
+            style={{ cursor: 'pointer', justifyContent: 'space-between' }}
+            onClick={() => {
+              if (!authUser) { setAuthModalMode('login'); setAuthModalOpen(true) }
+            }}
+            title={authUser ? `Signed in as @${authUser.username}` : 'Click to Register or Login'}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+              <div className="avatar">{authUser ? authUser.fullName.charAt(0).toUpperCase() : 'G'}</div>
+              <div style={{ minWidth: 0 }}>
+                <div className="profile-name" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {authUser ? authUser.fullName : 'Sign In / Register'}
+                </div>
+                <div className="profile-sub">
+                  {authUser ? `@${authUser.username}` : 'Save account in Neon'}
+                </div>
+              </div>
+            </div>
+            {authUser && (
+              <button
+                type="button"
+                className="mini-icon-btn"
+                onClick={e => { e.stopPropagation(); handleAuthLogout() }}
+                title="Sign out"
+              >
+                <LogOut size={14} />
+              </button>
+            )}
           </div>
         </div>
       </aside>
@@ -2521,6 +2600,30 @@ function App() {
           </div>
 
           <div className="top-right">
+            {authUser ? (
+              <button
+                type="button"
+                className="topbar-cart-btn"
+                onClick={handleAuthLogout}
+                title={`Signed in as ${authUser.fullName} (@${authUser.username}) — Click to sign out`}
+                style={{ borderColor: 'rgba(0,255,136,0.35)' }}
+              >
+                <User size={13} />
+                <span>@{authUser.username}</span>
+                <LogOut size={12} style={{ opacity: 0.7 }} />
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="topbar-cart-btn"
+                onClick={() => { setAuthModalMode('register'); setAuthModalOpen(true) }}
+                title="Register or Login"
+                style={{ borderColor: 'var(--gold-edge)', color: 'var(--gold)' }}
+              >
+                <LogIn size={13} />
+                <span>Login / Register</span>
+              </button>
+            )}
             <button
               type="button"
               className="topbar-cart-btn"
@@ -3009,6 +3112,7 @@ function App() {
               onUpdateQty={updateCartQty}
               onGoToKiosk={() => handleNavClick('Order Kiosk')}
               onAskGrovia={prompt => { handleNavClick('Chat'); sendMessage(prompt) }}
+              authUser={authUser}
               showToast={showToast}
             />
           ) : activeView === 'Order Kiosk' ? (
@@ -3023,6 +3127,7 @@ function App() {
               onClearCart={clearCart}
               onOrderPlaced={() => refreshOrders()}
               onAskGrovia={prompt => { handleNavClick('Chat'); sendMessage(prompt) }}
+              authUser={authUser}
               showToast={showToast}
             />
           ) : activeView === 'Pay' ? (
@@ -3234,6 +3339,15 @@ function App() {
           isFreshOrder
           onClose={() => setChatBillOrder(null)}
           onNewOrder={() => setChatBillOrder(null)}
+        />
+      )}
+
+      {authModalOpen && (
+        <AuthModal
+          apiBase={API_BASE}
+          initialMode={authModalMode}
+          onSuccess={handleAuthSuccess}
+          onClose={closeAuthModal}
         />
       )}
 

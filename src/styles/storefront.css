@@ -2405,3 +2405,20 @@
 @media (max-width: 600px) {
   .form-3col { grid-template-columns: 1fr; }
 }
+
+/* ---- AUTH MODAL INPUT ICONS ---- */
+.input-with-icon {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.input-with-icon > svg {
+  position: absolute;
+  left: 11px;
+  color: var(--muted);
+  pointer-events: none;
+}
+.input-with-icon .sf-input {
+  width: 100%;
+  padding-left: 33px;
+}

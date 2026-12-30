@@ -43,6 +43,7 @@ export default function KioskView({
   onClearCart,
   onOrderPlaced,
   onAskGrovia,
+  authUser,
   showToast
 }) {
   const [search, setSearch] = useState('')
@@ -50,10 +51,20 @@ export default function KioskView({
   const [sortBy, setSortBy] = useState('featured')
   const [onlyInStock, setOnlyInStock] = useState(false)
   const [onlyDiscounted, setOnlyDiscounted] = useState(false)
+  const [visibleCount, setVisibleCount] = useState(48)
   const [orderType, setOrderType] = useState('Pickup')
   const [paymentMethod, setPaymentMethod] = useState('UPI')
-  const [customerName, setCustomerName] = useState('')
-  const [customerPhone, setCustomerPhone] = useState('')
+  const [customerName, setCustomerName] = useState(() => authUser?.fullName || '')
+  const [customerPhone, setCustomerPhone] = useState(() => authUser?.phone || '')
+
+  useEffect(() => {
+    setVisibleCount(48)
+  }, [search, category, onlyInStock, onlyDiscounted, sortBy])
+
+  useEffect(() => {
+    if (authUser?.fullName && !customerName) setCustomerName(authUser.fullName)
+    if (authUser?.phone && !customerPhone) setCustomerPhone(authUser.phone)
+  }, [authUser])
   const [notes, setNotes] = useState('')
   const [availableCoupons, setAvailableCoupons] = useState([])
   const [activeOfferIdx, setActiveOfferIdx] = useState(0)
@@ -475,8 +486,9 @@ export default function KioskView({
                 </button>
               </div>
             ) : (
+              <>
               <div className="kiosk-grid">
-                {filteredProducts.map(product => {
+                {filteredProducts.slice(0, visibleCount).map(product => {
                   const inCartQty = cartMap.get(product.id) || 0
                   const out = !product.isAvailable || product.stock <= 0
                   const low = !out && product.stock <= 12
@@ -550,6 +562,25 @@ export default function KioskView({
                   )
                 })}
               </div>
+              {filteredProducts.length > visibleCount && (
+                <div style={{ display: 'flex', justifyContent: 'center', gap: 10, padding: '18px 0 8px' }}>
+                  <button
+                    type="button"
+                    className="sf-btn-primary"
+                    onClick={() => setVisibleCount(c => c + 48)}
+                  >
+                    Load More Products ({filteredProducts.length - visibleCount} remaining)
+                  </button>
+                  <button
+                    type="button"
+                    className="sf-btn-secondary"
+                    onClick={() => setVisibleCount(filteredProducts.length)}
+                  >
+                    Show All ({filteredProducts.length})
+                  </button>
+                </div>
+              )}
+              </>
             )}
           </div>
         </div>
