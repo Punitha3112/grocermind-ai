@@ -907,22 +907,31 @@ async function executeTool(name, rawArgs = {}, sideEffects = null) {
                 return {
                     ok: true,
                     count: items.length,
-                    products: items.slice(0, 20).map(p => ({
-                        id: p.id,
-                        productCode: p.productCode,
-                        name: p.name,
-                        brand: p.brand,
-                        variant: p.variant,
-                        category: p.category,
-                        subcategory: p.subcategory,
-                        price: p.price,
-                        originalPrice: p.originalPrice,
-                        unit: p.unit,
-                        stock: p.stock,
-                        isAvailable: p.isAvailable,
-                        imageAvailable: Boolean(p.imageUrl),
-                        badge: p.badge
-                    }))
+                    products: items.slice(0, 20).map(p => {
+                        const price = p.price !== null && p.price !== undefined ? Number(p.price) : null;
+                        const orig = p.originalPrice !== null && p.originalPrice !== undefined ? Number(p.originalPrice) : null;
+                        const hasDisc = price !== null && orig !== null && orig > price;
+                        const savings = hasDisc ? Math.round((orig - price) * 100) / 100 : 0;
+                        const discountPercent = hasDisc ? Math.round((savings / orig) * 100) : 0;
+                        return {
+                            id: p.id,
+                            productCode: p.productCode,
+                            name: p.name,
+                            brand: p.brand,
+                            variant: p.variant,
+                            category: p.category,
+                            subcategory: p.subcategory,
+                            price,
+                            originalPrice: hasDisc ? orig : null,
+                            savings,
+                            discountPercent,
+                            unit: p.unit,
+                            stock: p.stock,
+                            isAvailable: p.isAvailable,
+                            imageAvailable: Boolean(p.imageUrl),
+                            badge: p.badge
+                        };
+                    })
                 };
             }
 
@@ -1394,7 +1403,7 @@ function isSimpleGreeting(message) {
     ].includes(cleaned);
 }
 
-const GROCERY_FAST_PATH_RE = /\b(buy|order|purchase|book|checkout|place\s+order|add\s+to|cart|bag|list|shopping|pantry|budget|price|cost|rate|how\s+much|stock|available|offer|discount|coupon|deal|bill|invoice|pay|upi|cod|cash\s+on\s+delivery|pay\s+on\s+delivery|details|info|recipe|meal|cook|grocery|groceries|supermarket|store|kiosk|combo|gm-\d+|₹|rs\.?|inr|kg|gm|gms|litre|liter|pack|dozen|fruit|fruits|veg|veggies|vegetable|vegetables|rice|dal|pulse|oil|ghee|spice|masala|dairy|milk|curd|paneer|cheese|butter|egg|eggs|bread|cake|biscuit|biscuits|chips|snack|snacks|chocolate|chocolates|beverage|juice|tea|coffee|frozen|maggi|pasta|noodle|noodles|dosa|idli|soap|shampoo|conditioner|toothpaste|face\s*wash|detergent|dishwash|floor\s*cleaner|fabric\s*softener|baby|diaper|kitchen|foil|tissue|lays|lay's|bingo|uncle\s*chipps|pringles|too\s*yumm|parle|monaco|britannia|sunfeast|oreo|unibic|mcvitie|cadbury|dairy\s*milk|silk|kitkat|kit\s*kat|nestle|nestlé|amul|ferrero|kinder|raffaello|apple|banana|mango|orange|tomato|potato|onion|carrot)\b/i;
+const GROCERY_FAST_PATH_RE = /\b(buy|order|purchase|book|checkout|place\s+order|add\s+to|cart|bag|list|shopping|pantry|budget|price|cost|rate|how\s+much|stock|available|offer|offers|discount|discounts|coupon|coupons|promo|deal|deals|cheapest|best|compare|brands?|categories?|category|sell|catalog|catalogue|menu|bill|invoice|pay|upi|cod|cash\s+on\s+delivery|pay\s+on\s+delivery|details|info|recipe|recipes|meal|cook|diet|grocery|groceries|supermarket|store|kiosk|combo|gm-\d+|₹|rs\.?|inr|kg|gm|gms|litre|liter|pack|dozen|arisi|paal|thakkali|venkayam|paruppu|ennai|sarkkarai|uppu|kaikari|maligai|kadai|vilai|evlo|irukka|venum|vaanganum|fruit|fruits|veg|veggies|vegetable|vegetables|rice|dal|pulse|oil|ghee|spice|masala|dairy|milk|curd|paneer|cheese|butter|egg|eggs|bread|cake|biscuit|biscuits|chips|snack|snacks|chocolate|chocolates|beverage|juice|tea|coffee|frozen|maggi|pasta|noodle|noodles|dosa|idli|soap|shampoo|conditioner|toothpaste|face\s*wash|detergent|dishwash|floor\s*cleaner|fabric\s*softener|baby|diaper|kitchen|foil|tissue|lays|lay's|bingo|uncle\s*chipps|pringles|too\s*yumm|parle|monaco|britannia|sunfeast|oreo|unibic|mcvitie|cadbury|dairy\s*milk|silk|kitkat|kit\s*kat|nestle|nestlé|amul|ferrero|kinder|raffaello|apple|banana|mango|orange|tomato|potato|onion|carrot|sugar|salt)\b/i;
 
 function buildProductInfoReply(p) {
     const code = p.productCode || `GM-${String(p.id).padStart(3, "0")}`;
@@ -1515,6 +1524,19 @@ async function runGroceryAgent({ userText, validHistory, selectedMode, selectedL
     const effort = pickReasoningEffort(userText, selectedMode);
     const isComplexPlan = selectedMode === "Smart Planner" || selectedMode === "Meal Planner" || /7-day|weekly\s+plan|month\s+plan|compare\s+prices|full\s+diet/i.test(userText);
     const memoryContext = await buildMemoryContext(cartItems);
+    // Token-budget guard so long chats never exceed Groq's 8,000 TPM limit (413 error)
+    const compactHistory = (Array.isArray(validHistory) ? validHistory : [])
+        .slice(-6)
+        .map(m => ({
+            role: m.role,
+            content: String(m.content || "").length > 420
+                ? String(m.content).slice(0, 420) + "…"
+                : String(m.content || "")
+        }));
+    const safeUserText = String(userText || "").length > 2600
+        ? String(userText).slice(0, 2600) + "\n…(truncated for length)"
+        : String(userText || "");
+
     const messages = [
         {
             role: "system",
@@ -1525,8 +1547,8 @@ async function runGroceryAgent({ userText, validHistory, selectedMode, selectedL
                 memoryContext
             ].join("\n\n")
         },
-        ...validHistory,
-        { role: "user", content: userText }
+        ...compactHistory,
+        { role: "user", content: safeUserText }
     ];
 
     const toolsUsed = [];
@@ -2298,6 +2320,228 @@ async function tryInstantCartCheck(userText, cartItems = []) {
     };
 }
 
+async function tryInstantStoreIntelligence(userText) {
+    const raw = String(userText || "").trim();
+    const lower = raw.toLowerCase();
+    if (!raw || raw.length > 140 || /[\r\n]/.test(raw)) return null;
+    // Skip buy/order/add/cart actions (handled by dedicated handlers)
+    if (/\b(order|buy|purchase|book|place\s+order|add\s+to|my\s+cart|my\s+bag|recipe|meal\s+plan|cook|diet|7-day|weekly\s+plan|suggest\s+a\s+₹?\d+)\b/i.test(raw)) return null;
+
+    const allProducts = await listProducts();
+    if (!allProducts.length) return null;
+
+    // 1. Deals / Offers / Discounts / Coupons
+    if (/\b(offers?|deals?|discounts?|coupons?|promo(\s+codes?)?|sales?|savings?|cheapest|top\s+deals|best\s+deals)\b/i.test(lower) && !/\bfor\b/i.test(lower)) {
+        const coupons = await listCoupons({ activeOnly: true });
+        const discounted = allProducts
+            .filter(p => isProductPriced(p) && p.originalPrice && Number(p.originalPrice) > Number(p.price))
+            .map(p => ({
+                ...p,
+                saveAmt: Math.round((Number(p.originalPrice) - Number(p.price)) * 100) / 100,
+                pct: Math.round(((Number(p.originalPrice) - Number(p.price)) / Number(p.originalPrice)) * 100)
+            }))
+            .sort((a, b) => (/\bcheapest\b/i.test(lower) ? Number(a.price) - Number(b.price) : b.pct - a.pct || b.saveAmt - a.saveAmt))
+            .slice(0, 12);
+
+        const lines = [
+            `### ${/\bcheapest\b/i.test(lower) ? "Lowest-Priced Deals in GrocerMind" : "Live Offers, Coupons & Top Discounts"} 🎉`,
+            ""
+        ];
+        if (coupons.length > 0) {
+            lines.push("**Active Promo Coupons:**");
+            for (const c of coupons) {
+                const desc = c.discountType === "percent" ? `${c.discountValue}% OFF` : `₹${c.discountValue} OFF`;
+                lines.push(`- **\`${c.code}\`** — **${desc}** (min ₹${c.minOrder}${c.maxDiscount ? `, max ₹${c.maxDiscount}` : ""})${c.description ? ` · ${c.description}` : ""}`);
+            }
+            lines.push("");
+        }
+        lines.push("**Top Discounted Products:**", "", "| Product | Price | MRP | Off |", "| :--- | :---: | :---: | :---: |");
+        for (const p of discounted) {
+            lines.push(`| ${p.name} (${p.unit}) | **₹${Number(p.price).toFixed(0)}** | ~~₹${Number(p.originalPrice).toFixed(0)}~~ | **${p.pct}%** |`);
+        }
+        lines.push("", "Say *\"order 1 [product]\"* or apply a coupon code inside **Order Kiosk**! *(Zero GST billing)* 🛒");
+        return {
+            ok: true,
+            topic: "GROCERY",
+            reply: lines.join("\n"),
+            toolsUsed: ["search_store_catalog"],
+            placedOrders: [],
+            paymentSessions: [],
+            cartAdditions: [],
+            modelUsed: "instant-offers",
+            memorySummary: getMemorySummary()
+        };
+    }
+
+    // 2. Categories / Brands / Store overview
+    if (/\b(what|show|list|all|which|how\s+many)\b[\s\S]*\b(categor(y|ies)|brands?|sections?|aisles?|do\s+you\s+sell|total\s+products?)\b/i.test(lower)) {
+        const catCounts = new Map();
+        const brandCounts = new Map();
+        for (const p of allProducts) {
+            catCounts.set(p.category, (catCounts.get(p.category) || 0) + 1);
+            if (p.brand) brandCounts.set(p.brand, (brandCounts.get(p.brand) || 0) + 1);
+        }
+        const catList = Array.from(catCounts.entries()).map(([k, v]) => `- **${k}** — ${v} items`).join("\n");
+        const brandList = Array.from(brandCounts.entries()).sort((a, b) => a[0].localeCompare(b[0])).map(([k, v]) => `**${k}** (${v})`).join(", ");
+        const reply = [
+            `### GrocerMind Live Store Catalog (${allProducts.length} products) 🏪`,
+            "",
+            `**${catCounts.size} Categories:**`,
+            catList,
+            "",
+            `**${brandCounts.size} Featured Brands:** ${brandList}`,
+            "",
+            "Ask me *\"show chocolates\"*, *\"show Lay's\"*, *\"price of ghee\"*, or *\"best deals\"*! 😄"
+        ].join("\n");
+        return {
+            ok: true,
+            topic: "GROCERY",
+            reply,
+            toolsUsed: ["search_store_catalog"],
+            placedOrders: [],
+            paymentSessions: [],
+            cartAdditions: [],
+            modelUsed: "instant-catalog",
+            memorySummary: getMemorySummary()
+        };
+    }
+
+    // 3. Category or Brand browsing ("show fruits", "list Lay's", "what Cadbury products", "show snacks")
+    const browseMatch = lower.match(/^(?:show|list|browse|display|view|give me|what|see)\s+(?:me\s+|all\s+|available\s+)?(?:the\s+)?(.+?)(?:\s+products?|\s+items?|\s+available|\s+do you have|\s+in store|\?)*$/i);
+    if (browseMatch) {
+        const term = browseMatch[1].replace(/[?!.]+$/g, "").trim();
+        const termNorm = term.replace(/['’`]/g, "").toLowerCase();
+        const catMatch = allProducts.filter(p =>
+            p.category.toLowerCase().includes(termNorm) ||
+            (termNorm.length >= 4 && termNorm.includes(p.category.toLowerCase().split(" ")[0]))
+        );
+        const brandMatch = allProducts.filter(p =>
+            p.brand && p.brand.replace(/['’`]/g, "").toLowerCase().includes(termNorm)
+        );
+        const matches = brandMatch.length > 0 ? brandMatch : catMatch;
+        if (matches.length > 0 && termNorm.length >= 3) {
+            const label = brandMatch.length > 0 ? matches[0].brand : matches[0].category;
+            const shown = matches.slice(0, 20);
+            const lines = [
+                `### ${label} in GrocerMind (${matches.length} item${matches.length === 1 ? "" : "s"}) 🛒`,
+                "",
+                "| Code | Product | Price | MRP / Off |",
+                "| :---: | :--- | :---: | :--- |"
+            ];
+            for (const p of shown) {
+                const disc = p.originalPrice && Number(p.originalPrice) > Number(p.price)
+                    ? `~~₹${Number(p.originalPrice).toFixed(0)}~~ (${Math.round(((Number(p.originalPrice) - Number(p.price)) / Number(p.originalPrice)) * 100)}% OFF)`
+                    : "—";
+                lines.push(`| \`${p.productCode}\` | ${p.name} (${p.unit}) | **₹${Number(p.price || 0).toFixed(0)}** | ${disc} |`);
+            }
+            if (matches.length > 20) lines.push("", `*Showing first 20 of ${matches.length} — visit **Products** to browse all.*`);
+            lines.push("", "Say *\"order 1 [product]\"* or *\"add 1 [product] to my bag\"* anytime! *(Zero GST)*");
+            return {
+                ok: true,
+                topic: "GROCERY",
+                reply: lines.join("\n"),
+                toolsUsed: ["search_store_catalog"],
+                placedOrders: [],
+                paymentSessions: [],
+                cartAdditions: [],
+                modelUsed: "instant-catalog",
+                memorySummary: getMemorySummary()
+            };
+        }
+    }
+
+    // 4. Single-item direct price / availability lookup ("price of ghee", "do you have sugar?", "is kitkat available?", "how much is paneer")
+    const lookupMatch = raw.match(/^(?:what(?:'s| is)\s+(?:the\s+)?(?:price|cost|rate)\s+(?:of|for)\s+|how\s+much\s+(?:is|for|does)\s+|do\s+you\s+(?:have|sell|stock)\s+|is\s+|are\s+|price\s+(?:of|for)\s+|cost\s+(?:of|for)\s+|rate\s+(?:of|for)\s+|tell\s+me\s+(?:about|details\s+(?:of|about|for))\s+)(.+?)(?:\s+available|\s+in\s+stock|\s+in\s+(?:your\s+)?store|\s+cost|\s+price|\?)*$/i);
+    if (lookupMatch) {
+        const q = lookupMatch[1].replace(/[?!.,]+$/g, "").trim();
+        // Skip multi-item questions with "and" / "," so the LLM handles multi-item comparisons naturally
+        if (q.length >= 2 && q.length <= 50 && !/\s+(?:and|or|,|&)\s+/i.test(q) && !q.includes(",")) {
+            const prod = await findBestCatalogProduct(q);
+            if (prod) {
+                return {
+                    ok: true,
+                    topic: "GROCERY",
+                    reply: buildProductInfoReply(prod),
+                    toolsUsed: ["search_store_catalog"],
+                    placedOrders: [],
+                    paymentSessions: [],
+                    cartAdditions: [],
+                    modelUsed: "instant-catalog",
+                    memorySummary: getMemorySummary()
+                };
+            }
+            const reply = [
+                `**"${q}"** is currently **not available** in the GrocerMind store catalog. 🤔`,
+                "",
+                "- We carry **191 live supermarket products** across **17 categories** (Fruits, Vegetables, Rice & Grains, Dals & Pulses, Oils & Ghee, Spices & Masala, Dairy, Bakery, Snacks, Chocolates, Beverages, Frozen Foods, Ready-to-Cook, Personal Care, Household Cleaning, Baby Care & Kitchen Essentials).",
+                "- Try asking *\"show categories\"*, *\"best deals\"*, or ask about another item! 🛒"
+            ].join("\n");
+            return {
+                ok: true,
+                topic: "GROCERY",
+                reply,
+                toolsUsed: ["search_store_catalog"],
+                placedOrders: [],
+                paymentSessions: [],
+                cartAdditions: [],
+                modelUsed: "instant-catalog",
+                memorySummary: getMemorySummary()
+            };
+        }
+    }
+
+    return null;
+}
+
+async function tryInstantAddToCart(userText) {
+    const raw = String(userText || "").trim();
+    if (!raw || raw.length > 100 || /[\r\n]/.test(raw) || raw.includes("?")) return null;
+    const m = raw.match(/^(?:please\s+|pls\s+)?add\s+(.+?)\s+(?:to|into|in)\s+(?:my\s+)?(?:cart|bag|basket)(?:\s+please)?[.!]*$/i);
+    if (!m) return null;
+
+    const parts = m[1].split(/\s*(?:,|&|\band\b|\+)\s*/i).map(s => s.trim()).filter(Boolean);
+    if (parts.length === 0 || parts.length > 5) return null;
+
+    const items = [];
+    for (const part of parts) {
+        const clean = part.replace(/^(?:a|an|some)\s+/i, "").trim();
+        const weightLead = clean.match(/^\d+(?:\.\d+)?\s*(?:g|gm|gms|gram|grams|ml)\s+(?:of\s+)?(.+)$/i);
+        let qty = 1;
+        let name = clean;
+        if (weightLead) {
+            qty = 1;
+            name = weightLead[1];
+        } else {
+            const countLead = clean.match(/^(\d+)\s*(?:x|×|kg|kgs|l|ltr|litre|liter|pack|packs|packet|packets|bar|bars|box|boxes|bottle|bottles|can|cans|dozen|piece|pieces|pc|pcs)?\s*(?:of\s+)?(.+)$/i);
+            if (countLead) {
+                qty = normalizeRequestedQty(countLead[1]);
+                name = countLead[2];
+            }
+        }
+        items.push({ name: name.trim(), qty });
+    }
+
+    const sideEffects = { placedOrders: [], paymentSessions: [], cartAdditions: [] };
+    const result = await executeTool("add_to_kiosk_cart", { items }, sideEffects);
+    if (!result?.ok || sideEffects.cartAdditions.length === 0) return null;
+
+    const lines = sideEffects.cartAdditions.map(a => `- **${a.qty}× ${a.product.name}** — ₹${(Number(a.product.price || 0) * a.qty).toFixed(0)}`).join("\n");
+    const total = sideEffects.cartAdditions.reduce((s, a) => s + Number(a.product.price || 0) * a.qty, 0);
+    const extras = [];
+    if (result.missing?.length) extras.push(`\n\n**Not available in store:** ${result.missing.join(", ")}`);
+    return {
+        ok: true,
+        topic: "GROCERY",
+        reply: `### Added to Your Bag 🛒\n\n${lines}\n\n- **Total (exact qty set):** **₹${total.toFixed(0)}** *(Zero GST)*${extras.join("")}\n\nTap **Pay with QR** or **Pay on Delivery** below whenever you're ready!`,
+        toolsUsed: ["add_to_kiosk_cart"],
+        placedOrders: [],
+        paymentSessions: [],
+        cartAdditions: sideEffects.cartAdditions,
+        modelUsed: "instant-cart-add",
+        memorySummary: getMemorySummary()
+    };
+}
+
 async function tryInstantBuyOrder(userText) {
     const raw = String(userText || "").trim();
     // Never hijack multi-line, bulleted, numbered, or long pasted grocery lists!
@@ -2431,6 +2675,19 @@ app.post(["/chat", "/api/chat"], async (req, res) => {
                     memorySummary: getMemorySummary()
                 });
             }
+        }
+
+        // Ultra-fast deterministic live store search (deals, coupons, categories, brands, single-item price/availability)
+        const instantStore = await tryInstantStoreIntelligence(userText);
+        if (instantStore) {
+            return res.json(instantStore);
+        }
+
+        // Ultra-fast deterministic add-to-bag (always sets exact qty, zero stacking!)
+        const instantAdd = await tryInstantAddToCart(userText);
+        if (instantAdd) {
+            await dbWriteQueue;
+            return res.json(instantAdd);
         }
 
         // Ultra-fast deterministic price/availability check when a user pastes a multi-line grocery list (zero auto-ordering & zero wrong matches!)
