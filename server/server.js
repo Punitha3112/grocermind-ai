@@ -1345,7 +1345,9 @@ STRICT QUANTITY & MATCHING ACCURACY RULES (CRITICAL!):
   - Example: "Washing Powder" / "Baking Powder" / "Talcum Powder" / "Kumkum" is NOT "Turmeric Powder".
   - Example: "Dishwash Bar" is NOT "Dishwash Liquid", and "Washing Bar" is NOT "Barley".
   - If an item is not in the live store catalog, honestly list it under **Not available in store**.
-- When a user pastes a **long grocery list** or says **"check prices" / "with discount" / "best prices" / "what do you have?"** (or does not explicitly confirm ordering specific items right now):
+- You CAN ALWAYS see the user's **Live Kiosk Bag / Cart** inside LIVE STORE & USER STATE above — NEVER say "I can't check your cart", even if an earlier message in chat history said that! Always read the LIVE STORE & USER STATE above for exact cart contents.
+- Always guide the user warmly and clearly with exact next steps (Products / Order Kiosk / Chat commands / QR / Pay on Delivery).
+- Whenever a user pastes a **long grocery list** or says **"check prices" / "with discount" / "best prices" / "what do you have?"** (or does not explicitly confirm ordering specific items right now):
   - DO NOT call **place_store_order**!
   - Call **check_store_list** once with every item at qty **1** (or the exact qty written).
   - Show a clean, structured breakdown of **Available items** (exact name, live ₹ price, MRP & savings), **Not available in store**, **Best coupon**, and **Estimated Total (Zero GST)** — then ask if they'd like to **Add to Bag** or **Confirm Order**!
@@ -2194,6 +2196,78 @@ async function tryInstantListPriceCheck(userText) {
     };
 }
 
+async function tryInstantCartCheck(userText, cartItems = []) {
+    const raw = String(userText || "").trim();
+    if (!raw || raw.length > 120) return null;
+    // Match questions about what's currently in the user's cart / bag
+    const asksCart = /\b(check|show|view|list|what(?:'s| is| are)|any|see|open|tell me)\b[\s\S]*\b(my\s+)?(cart|bag|basket)\b|\b(my\s+)?(cart|bag|basket)\b[\s\S]*\b(empty|items?|products?|added|contents?|status|total|check)\b/i.test(raw);
+    const wantsAction = /\b(add|buy|order|purchase|remove|delete|clear|checkout|pay|place\s+order)\b/i.test(raw) && !/\b(any\s+products?\s+added|items?\s+added|what(?:'s| is)\s+added|been\s+added)\b/i.test(raw);
+    if (!asksCart || wantsAction) return null;
+
+    const cleanCart = Array.isArray(cartItems) ? cartItems.filter(i => i && i.name) : [];
+    if (cleanCart.length === 0) {
+        const lines = [
+            "### Your Kiosk Bag Is Empty (0 items) 🛒",
+            "",
+            "No products have been added to your bag yet.",
+            "",
+            "**How to add items & buy:**",
+            "- Open **Products** or **Order Kiosk** and tap **`+ Add`** on any item (exact quantity starts at **1**).",
+            "- Or type right here in chat, for example:",
+            "  - *\"add 1 Maggi to my bag\"*",
+            "  - *\"order 2 Lay's Magic Masala and 1 Cadbury Dairy Milk\"*",
+            "  - *\"check prices for tomato, onion, and milk\"*",
+            "",
+            "Want me to suggest popular items or today's best discounts? Just ask! 😊"
+        ];
+        return {
+            ok: true,
+            topic: "GROCERY",
+            reply: lines.join("\n"),
+            toolsUsed: ["check_live_cart"],
+            placedOrders: [],
+            paymentSessions: [],
+            cartAdditions: [],
+            modelUsed: "instant-cart",
+            memorySummary: getMemorySummary()
+        };
+    }
+
+    let total = 0;
+    const rows = cleanCart.map(i => {
+        const qty = Number(i.qty) || 1;
+        const unitPrice = Number(i.price) || 0;
+        const sub = Math.round(qty * unitPrice * 100) / 100;
+        total += sub;
+        return `| ${qty} | ${i.name} | ₹${unitPrice.toFixed(0)} | ₹${sub.toFixed(0)} |`;
+    });
+    total = Math.round(total * 100) / 100;
+
+    const lines = [
+        `### Your Live Kiosk Bag (${cleanCart.length} item${cleanCart.length === 1 ? "" : "s"}) 🛒`,
+        "",
+        "| Qty | Product | Price | Subtotal |",
+        "| :---: | :--- | :---: | :---: |",
+        ...rows,
+        "",
+        `- **Total:** **₹${total.toFixed(2)}** *(Zero GST)*`,
+        "",
+        "**Ready to order?**",
+        "- Tap **Pay with QR** or **Pay on Delivery** in your checkout bar below, or open **Order Kiosk** to review & apply a coupon code (`FRESH10`)."
+    ];
+    return {
+        ok: true,
+        topic: "GROCERY",
+        reply: lines.join("\n"),
+        toolsUsed: ["check_live_cart"],
+        placedOrders: [],
+        paymentSessions: [],
+        cartAdditions: [],
+        modelUsed: "instant-cart",
+        memorySummary: getMemorySummary()
+    };
+}
+
 async function tryInstantBuyOrder(userText) {
     const raw = String(userText || "").trim();
     // Never hijack multi-line, bulleted, numbered, or long pasted grocery lists!
@@ -2225,15 +2299,17 @@ async function tryInstantBuyOrder(userText) {
     const parsedItems = [];
     for (const part of parts) {
         // Distinguish count units ("2 packs", "3×") from pack-size weights ("500g", "200ml" -> 1 pack!)
-        const weightPackMatch = part.match(/^\d+(?:\.\d+)?\s*(?:g|gm|gms|gram|grams|ml)\s+(?:of\s+)?(.+)$/i);
+        // Strip leading noise words like "a", "an", "some", "packet of"
+        const cleanPart = part.replace(/^(?:a|an|some)\s+/i, "").trim();
+        const weightPackMatch = cleanPart.match(/^\d+(?:\.\d+)?\s*(?:g|gm|gms|gram|grams|ml)\s+(?:of\s+)?(.+)$/i);
         let qty = 1;
-        let name = part;
+        let name = cleanPart;
 
         if (weightPackMatch) {
             qty = 1;
             name = weightPackMatch[1];
         } else {
-            const countMatch = part.match(/^(\d+)\s*(?:x|×|kg|kgs|l|ltr|litre|liter|pack|packs|packet|packets|bar|bars|box|boxes|bottle|bottles|can|cans|dozen|piece|pieces|pc|pcs)?\s*(?:of\s+)?(.+)$/i);
+            const countMatch = cleanPart.match(/^(\d+)\s*(?:x|×|kg|kgs|l|ltr|litre|liter|pack|packs|packet|packets|bar|bars|box|boxes|bottle|bottles|can|cans|dozen|piece|pieces|pc|pcs)?\s*(?:of\s+)?(.+)$/i);
             if (countMatch) {
                 qty = normalizeRequestedQty(countMatch[1]);
                 name = countMatch[2];
@@ -2301,6 +2377,12 @@ app.post(["/chat", "/api/chat"], async (req, res) => {
                 .slice(-12)
                 .map(m => ({ role: m.role, content: m.content }))
             : [];
+
+        // Ultra-fast deterministic live cart check (never echoes old refusals from chat history!)
+        const instantCart = await tryInstantCartCheck(userText, cart);
+        if (instantCart) {
+            return res.json(instantCart);
+        }
 
         // Ultra-fast zero-LLM answer when asking for details about a specific product code (e.g. GM-164)
         const infoCodeMatch = userText.match(/\b(GM-\d{3,4})\b/i);

@@ -1853,7 +1853,8 @@ function App() {
             const safeQty = Math.min(qty, maxStock)
             const idx = next.findIndex(i => i.product.id === add.product.id)
             if (idx >= 0) {
-              const targetQty = add.mode === 'set' ? safeQty : Math.min(next[idx].qty + safeQty, maxStock)
+              // Always SET exact requested quantity by default so chat commands never silently inflate/stack bag quantities!
+              const targetQty = add.mode === 'increment' ? Math.min(next[idx].qty + safeQty, maxStock) : safeQty
               next[idx] = { product: add.product, qty: targetQty }
             } else {
               next.push({ product: add.product, qty: safeQty })
