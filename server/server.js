@@ -2118,50 +2118,80 @@ app.patch(["/admin/orders/:id/status", "/api/admin/orders/:id/status"], requireA
 async function tryInstantListPriceCheck(userText) {
     const raw = String(userText || "").trim();
     const lines = raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-    const bulletItems = [];
-    for (const line of lines) {
-        const m = line.match(/^(?:[-*•]|\d+[.)])\s+(.+)$/);
-        if (!m) continue;
-        const itemText = m[1].replace(/\*\*([^*]+)\*\*/g, "$1").trim();
-        if (itemText.length < 2 || itemText.length > 80) continue;
-        // Skip section heading lines ending with ":"
-        if (itemText.endsWith(":")) continue;
+    if (lines.length < 5) return null;
 
-        // Parse explicit leading qty if present ("2 kg Rice" -> qty 2, name "Rice"), ignore pack weights like "500g"
-        let qty = 1;
-        let name = itemText;
-        const weightLead = itemText.match(/^\d+(?:\.\d+)?\s*(?:g|gm|gms|gram|grams|ml)\s+(?:of\s+)?(.+)$/i);
-        if (weightLead) {
-            qty = 1;
-            name = weightLead[1];
-        } else {
-            const qtyLead = itemText.match(/^(\d+)\s*(?:x|×|kg|kgs|l|ltr|litre|liter|pack|packs|packet|packets|bar|bars|box|boxes|bottle|bottles|can|cans|dozen|piece|pieces|pc|pcs)?\s+(?:of\s+)?(.+)$/i);
-            if (qtyLead) {
-                qty = normalizeRequestedQty(qtyLead[1]);
-                name = qtyLead[2];
+    // Detect obvious category headers & intro prose so plain copied lists (no bullets!) work seamlessly
+    const HEADER_OR_PROSE_RE = /^(?:here\s+(?:is|are)|i\s+(?:want|need|would\s+like)|check\s+(?:for|the|prices)|please\s+(?:check|find|give|list)|below\s+is|following\s+is|list\s+of|cleaning\s*&|personal\s+care\s*&|grains,?\s+flours|oils,?\s+spices|beverages,?\s+sides|fruits\s*&|vegetables\s*&|dairy\s*&|snacks\s*&|household\s*&|baby\s+care$|kitchen\s+essentials$)/i;
+
+    const extractItems = (requireBullet) => {
+        const items = [];
+        for (const line of lines) {
+            const cleanedLine = line.replace(/\*\*([^*]+)\*\*/g, "$1").replace(/^\s*#{1,6}\s*/, "").trim();
+            if (!cleanedLine) continue;
+            // Skip markdown bold-only headers or section titles ending with ":"
+            if (/^\*\*[^*]+\*\*$/.test(line) || cleanedLine.endsWith(":")) continue;
+            if (HEADER_OR_PROSE_RE.test(cleanedLine)) continue;
+
+            let itemText = cleanedLine;
+            const bm = cleanedLine.match(/^(?:[-*•]|\d+[.)])\s+(.+)$/);
+            if (bm) {
+                itemText = bm[1].trim();
+            } else if (requireBullet) {
+                continue;
+            } else {
+                // In plain-text mode, skip full sentences & category headers with "&"
+                if (itemText.length > 60 || /[.?!]$/.test(itemText)) continue;
+                if (/\b(?:want to|would like|check for|best prices|plain list|product names|with discount|purchase these|available in)\b/i.test(itemText)) continue;
+                if (itemText.includes(" & ") && !itemText.includes("(")) continue;
             }
+
+            if (itemText.length < 2 || itemText.length > 80 || itemText.endsWith(":")) continue;
+
+            // Parse explicit leading qty if present ("2 kg Rice" -> qty 2, name "Rice"), ignore pack weights like "500g"
+            let qty = 1;
+            let name = itemText;
+            const weightLead = itemText.match(/^\d+(?:\.\d+)?\s*(?:g|gm|gms|gram|grams|ml)\s+(?:of\s+)?(.+)$/i);
+            if (weightLead) {
+                qty = 1;
+                name = weightLead[1];
+            } else {
+                const qtyLead = itemText.match(/^(\d+)\s*(?:x|×|kg|kgs|l|ltr|litre|liter|pack|packs|packet|packets|bar|bars|box|boxes|bottle|bottles|can|cans|dozen|piece|pieces|pc|pcs)?\s+(?:of\s+)?(.+)$/i);
+                if (qtyLead) {
+                    qty = normalizeRequestedQty(qtyLead[1]);
+                    name = qtyLead[2];
+                }
+            }
+            items.push({ name: name.trim(), qty });
         }
-        bulletItems.push({ name: name.trim(), qty });
+        return items;
+    };
+
+    let parsedItems = extractItems(true);
+    if (parsedItems.length < 5) {
+        parsedItems = extractItems(false);
     }
     // Only trigger when user clearly pasted a list of 5+ grocery items (never orders automatically!)
-    if (bulletItems.length < 5) return null;
+    if (parsedItems.length < 5) return null;
 
-    const result = await executeTool("check_store_list", { items: bulletItems }, null);
+    const result = await executeTool("check_store_list", { items: parsedItems }, null);
     if (!result?.ok) return null;
 
-    const availLines = (result.available || []).map(a => {
-        const mrpPart = a.originalPrice ? ` ~~₹${a.originalPrice.toFixed(0)}~~ (**${a.discountPercent}% OFF**)` : "";
-        return `- **${a.qty}× ${a.name}** (${a.unit || "unit"}) — **₹${a.lineTotal.toFixed(0)}**${mrpPart}`;
+    const availRows = (result.available || []).map(a => {
+        const mrpStr = a.originalPrice ? `~~₹${a.originalPrice.toFixed(0)}~~ (${a.discountPercent}% OFF)` : "—";
+        return `| ${a.qty} | ${a.name} (${a.unit || "unit"}) | ₹${a.lineTotal.toFixed(0)} | ${mrpStr} |`;
     });
     const outParts = [
         `### Price & Availability Check (${result.availableCount} found · ${result.unavailableCount} not in store) 🛒`,
         "",
-        "*No order was placed automatically and every item is kept at its exact requested quantity (default **1**).* ",
+        "*No order was placed automatically — every item is kept at its exact requested quantity (default **1**).* ",
         ""
     ];
-    if (availLines.length > 0) {
+    if (availRows.length > 0) {
         outParts.push("**Available in Store:**");
-        outParts.push(...availLines);
+        outParts.push("");
+        outParts.push("| Qty | Product | Price | MRP / Discount |");
+        outParts.push("| :---: | :--- | :---: | :--- |");
+        outParts.push(...availRows);
         outParts.push("");
     }
     if ((result.unavailable || []).length > 0) {
@@ -2181,7 +2211,7 @@ async function tryInstantListPriceCheck(userText) {
         outParts.push(`- **Best Coupon (\`${result.bestCoupon.code}\`):** − ₹${Number(result.bestCoupon.discountAmount).toFixed(2)}`);
     }
     outParts.push(`- **Estimated Final Total:** **₹${Number(result.estimatedFinalTotal || 0).toFixed(2)}** *(Zero GST)*`);
-    outParts.push("", "Want me to place this order or add specific items to your bag? Just tell me the items & quantities you want! 😄");
+    outParts.push("", "Want to buy any of these? Just type the items & exact quantities — e.g. *\"order 1 Toor Dal and 1 Ghee\"* or *\"add 1 Ponni Rice to my bag\"*! 😊");
 
     return {
         ok: true,
@@ -2447,6 +2477,13 @@ app.post(["/chat", "/api/chat"], async (req, res) => {
         });
     } catch (err) {
         console.error("Chat error:", err);
+        const msg = String(err?.message || "");
+        if (err?.status === 413 || /rate_limit_exceeded|request too large|tokens per minute/i.test(msg)) {
+            return res.status(413).json({
+                ok: false,
+                error: "That message is a bit too long for one AI request. Please paste your items one per line (or split into smaller lists of ~25 items) so I can check every price instantly!"
+            });
+        }
         return res.status(500).json({ ok: false, error: err.message || "Internal server error." });
     }
 });

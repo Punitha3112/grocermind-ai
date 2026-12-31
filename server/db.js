@@ -1274,7 +1274,17 @@ const EXACT_CATALOG_ALIASES = {
     "perfume": "Deodorant",
     "soap": "Bath Soap",
     "toilet cleaning liquid": "Toilet Cleaner",
-    "floor cleaning liquid": "Floor Cleaner"
+    "floor cleaning liquid": "Floor Cleaner",
+    "tea powder": "Tea",
+    "coffee powder": "Coffee",
+    "cooking oil": "Sunflower Oil",
+    "sunflower": "Sunflower Oil",
+    "groundnut": "Groundnut Oil",
+    "coconut oil": "Coconut Oil",
+    "sesame": "Sesame Oil",
+    "gingelly": "Sesame Oil",
+    "pottukadalai": "Chana Dal",
+    "kala": "Black Chickpeas"
 };
 
 const SEARCH_SYNONYMS = {
