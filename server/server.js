@@ -2177,7 +2177,7 @@ async function tryInstantListPriceCheck(userText) {
                 qty = 1;
                 name = weightLead[1];
             } else {
-                const qtyLead = itemText.match(/^(\d+)\s*(?:x|×|kg|kgs|l|ltr|litre|liter|pack|packs|packet|packets|bar|bars|box|boxes|bottle|bottles|can|cans|dozen|piece|pieces|pc|pcs)?\s+(?:of\s+)?(.+)$/i);
+                const qtyLead = itemText.match(/^(\d+)\s*(?:(?:x|×|kg|kgs|l|ltr|litre|liter|pack|packs|packet|packets|bar|bars|box|boxes|bottle|bottles|can|cans|dozen|piece|pieces|pc|pcs)\s+)?(?:of\s+)?(.+)$/i);
                 if (qtyLead) {
                     qty = normalizeRequestedQty(qtyLead[1]);
                     name = qtyLead[2];
@@ -2406,51 +2406,7 @@ async function tryInstantStoreIntelligence(userText) {
         };
     }
 
-    // 3. Category or Brand browsing ("show fruits", "list Lay's", "what Cadbury products", "show snacks")
-    const browseMatch = lower.match(/^(?:show|list|browse|display|view|give me|what|see)\s+(?:me\s+|all\s+|available\s+)?(?:the\s+)?(.+?)(?:\s+products?|\s+items?|\s+available|\s+do you have|\s+in store|\?)*$/i);
-    if (browseMatch) {
-        const term = browseMatch[1].replace(/[?!.]+$/g, "").trim();
-        const termNorm = term.replace(/['’`]/g, "").toLowerCase();
-        const catMatch = allProducts.filter(p =>
-            p.category.toLowerCase().includes(termNorm) ||
-            (termNorm.length >= 4 && termNorm.includes(p.category.toLowerCase().split(" ")[0]))
-        );
-        const brandMatch = allProducts.filter(p =>
-            p.brand && p.brand.replace(/['’`]/g, "").toLowerCase().includes(termNorm)
-        );
-        const matches = brandMatch.length > 0 ? brandMatch : catMatch;
-        if (matches.length > 0 && termNorm.length >= 3) {
-            const label = brandMatch.length > 0 ? matches[0].brand : matches[0].category;
-            const shown = matches.slice(0, 20);
-            const lines = [
-                `### ${label} in GrocerMind (${matches.length} item${matches.length === 1 ? "" : "s"}) 🛒`,
-                "",
-                "| Code | Product | Price | MRP / Off |",
-                "| :---: | :--- | :---: | :--- |"
-            ];
-            for (const p of shown) {
-                const disc = p.originalPrice && Number(p.originalPrice) > Number(p.price)
-                    ? `~~₹${Number(p.originalPrice).toFixed(0)}~~ (${Math.round(((Number(p.originalPrice) - Number(p.price)) / Number(p.originalPrice)) * 100)}% OFF)`
-                    : "—";
-                lines.push(`| \`${p.productCode}\` | ${p.name} (${p.unit}) | **₹${Number(p.price || 0).toFixed(0)}** | ${disc} |`);
-            }
-            if (matches.length > 20) lines.push("", `*Showing first 20 of ${matches.length} — visit **Products** to browse all.*`);
-            lines.push("", "Say *\"order 1 [product]\"* or *\"add 1 [product] to my bag\"* anytime! *(Zero GST)*");
-            return {
-                ok: true,
-                topic: "GROCERY",
-                reply: lines.join("\n"),
-                toolsUsed: ["search_store_catalog"],
-                placedOrders: [],
-                paymentSessions: [],
-                cartAdditions: [],
-                modelUsed: "instant-catalog",
-                memorySummary: getMemorySummary()
-            };
-        }
-    }
-
-    // 4. Single-item direct price / availability lookup ("price of ghee", "do you have sugar?", "is kitkat available?", "how much is paneer")
+    // 3. Single-item direct price / availability lookup ("price of ghee", "do you have sugar?", "is kitkat available?", "how much is paneer")
     const lookupMatch = raw.match(/^(?:what(?:'s| is)\s+(?:the\s+)?(?:price|cost|rate)\s+(?:of|for)\s+|how\s+much\s+(?:is|for|does)\s+|do\s+you\s+(?:have|sell|stock)\s+|is\s+|are\s+|price\s+(?:of|for)\s+|cost\s+(?:of|for)\s+|rate\s+(?:of|for)\s+|tell\s+me\s+(?:about|details\s+(?:of|about|for))\s+)(.+?)(?:\s+available|\s+in\s+stock|\s+in\s+(?:your\s+)?store|\s+cost|\s+price|\?)*$/i);
     if (lookupMatch) {
         const q = lookupMatch[1].replace(/[?!.,]+$/g, "").trim();
@@ -2490,6 +2446,53 @@ async function tryInstantStoreIntelligence(userText) {
         }
     }
 
+    // 4. Category or Brand browsing ("show fruits", "list Lay's", "what Cadbury products", "show snacks")
+    const browseMatch = lower.match(/^(?:show|list|browse|display|view|give me|what|see)\s+(?:me\s+|all\s+|available\s+)?(?:the\s+)?(.+?)(?:\s+products?|\s+items?|\s+available|\s+do you have|\s+in store|\?)*$/i);
+    if (browseMatch) {
+        const term = browseMatch[1].replace(/[?!.]+$/g, "").trim();
+        const termNorm = term.replace(/['’`]/g, "").toLowerCase();
+        // Never hijack price/cost/rate questions into category browse!
+        if (!/\b(price|cost|rate|how\s+much)\b/i.test(termNorm) && termNorm.length >= 3) {
+            const catMatch = allProducts.filter(p => {
+                const cLow = p.category.toLowerCase();
+                return cLow === termNorm || cLow.split(/[\s&]+/).some(w => w.length >= 3 && w === termNorm);
+            });
+            const brandMatch = allProducts.filter(p =>
+                p.brand && p.brand.replace(/['’`]/g, "").toLowerCase().includes(termNorm)
+            );
+            const matches = brandMatch.length > 0 ? brandMatch : catMatch;
+            if (matches.length > 0) {
+                const label = brandMatch.length > 0 ? matches[0].brand : matches[0].category;
+                const shown = matches.slice(0, 20);
+                const lines = [
+                    `### ${label} in GrocerMind (${matches.length} item${matches.length === 1 ? "" : "s"}) 🛒`,
+                    "",
+                    "| Code | Product | Price | MRP / Off |",
+                    "| :---: | :--- | :---: | :--- |"
+                ];
+                for (const p of shown) {
+                    const disc = p.originalPrice && Number(p.originalPrice) > Number(p.price)
+                        ? `~~₹${Number(p.originalPrice).toFixed(0)}~~ (${Math.round(((Number(p.originalPrice) - Number(p.price)) / Number(p.originalPrice)) * 100)}% OFF)`
+                        : "—";
+                    lines.push(`| \`${p.productCode}\` | ${p.name} (${p.unit}) | **₹${Number(p.price || 0).toFixed(0)}** | ${disc} |`);
+                }
+                if (matches.length > 20) lines.push("", `*Showing first 20 of ${matches.length} — visit **Products** to browse all.*`);
+                lines.push("", "Say *\"order 1 [product]\"* or *\"add 1 [product] to my bag\"* anytime! *(Zero GST)*");
+                return {
+                    ok: true,
+                    topic: "GROCERY",
+                    reply: lines.join("\n"),
+                    toolsUsed: ["search_store_catalog"],
+                    placedOrders: [],
+                    paymentSessions: [],
+                    cartAdditions: [],
+                    modelUsed: "instant-catalog",
+                    memorySummary: getMemorySummary()
+                };
+            }
+        }
+    }
+
     return null;
 }
 
@@ -2512,7 +2515,7 @@ async function tryInstantAddToCart(userText) {
             qty = 1;
             name = weightLead[1];
         } else {
-            const countLead = clean.match(/^(\d+)\s*(?:x|×|kg|kgs|l|ltr|litre|liter|pack|packs|packet|packets|bar|bars|box|boxes|bottle|bottles|can|cans|dozen|piece|pieces|pc|pcs)?\s*(?:of\s+)?(.+)$/i);
+            const countLead = clean.match(/^(\d+)\s*(?:(?:x|×|kg|kgs|l|ltr|litre|liter|pack|packs|packet|packets|bar|bars|box|boxes|bottle|bottles|can|cans|dozen|piece|pieces|pc|pcs)\s+)?(?:of\s+)?(.+)$/i);
             if (countLead) {
                 qty = normalizeRequestedQty(countLead[1]);
                 name = countLead[2];
@@ -2583,7 +2586,7 @@ async function tryInstantBuyOrder(userText) {
             qty = 1;
             name = weightPackMatch[1];
         } else {
-            const countMatch = cleanPart.match(/^(\d+)\s*(?:x|×|kg|kgs|l|ltr|litre|liter|pack|packs|packet|packets|bar|bars|box|boxes|bottle|bottles|can|cans|dozen|piece|pieces|pc|pcs)?\s*(?:of\s+)?(.+)$/i);
+            const countMatch = cleanPart.match(/^(\d+)\s*(?:(?:x|×|kg|kgs|l|ltr|litre|liter|pack|packs|packet|packets|bar|bars|box|boxes|bottle|bottles|can|cans|dozen|piece|pieces|pc|pcs)\s+)?(?:of\s+)?(.+)$/i);
             if (countMatch) {
                 qty = normalizeRequestedQty(countMatch[1]);
                 name = countMatch[2];
