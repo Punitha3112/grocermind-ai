@@ -346,15 +346,133 @@ function splitIntoSpeechChunks(text) {
   return chunks
 }
 
-function renderFormattedText(text) {
+function renderInlineMarkdown(text) {
   if (!text) return null
-  const parts = text.split(/(\*\*[^*\n]+\*\*)/g)
+  const pattern = /(\*\*[^*\n]+\*\*|~~[^~\n]+~~|`[^`\n]+`|\*[^*\n]+\*)/g
+  const parts = String(text).split(pattern)
   return parts.map((part, i) => {
     if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
       return <strong key={i} className="msg-strong">{part.slice(2, -2)}</strong>
     }
+    if (part.startsWith('~~') && part.endsWith('~~') && part.length > 4) {
+      return <del key={i} className="msg-del">{part.slice(2, -2)}</del>
+    }
+    if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
+      return <code key={i} className="msg-code">{part.slice(1, -1)}</code>
+    }
+    if (part.startsWith('*') && part.endsWith('*') && part.length > 2) {
+      return <em key={i} className="msg-em">{part.slice(1, -1)}</em>
+    }
     return <span key={i}>{part}</span>
   })
+}
+
+function renderFormattedText(text) {
+  if (!text) return null
+  const lines = String(text).split(/\r?\n/)
+  const blocks = []
+  let i = 0
+
+  while (i < lines.length) {
+    const rawLine = lines[i]
+    const trimmed = rawLine.trim()
+
+    if (!trimmed) {
+      i++
+      continue
+    }
+
+    // Markdown table
+    if (trimmed.includes('|') && trimmed.split('|').length >= 3) {
+      const tableLines = []
+      while (i < lines.length && lines[i].trim().includes('|') && lines[i].trim().split('|').length >= 3) {
+        tableLines.push(lines[i].trim())
+        i++
+      }
+      const dataRows = tableLines
+        .filter(l => !/^\|?[\s:-]+\|[\s|:-]*$/.test(l))
+        .map(l => l.replace(/^\||\|$/g, '').split('|').map(c => c.trim()))
+      if (dataRows.length > 0) {
+        const [header, ...body] = dataRows
+        blocks.push(
+          <div key={`tbl-${i}`} className="msg-table-wrap">
+            <table className="msg-table">
+              <thead>
+                <tr>{header.map((h, hi) => <th key={hi}>{renderInlineMarkdown(h)}</th>)}</tr>
+              </thead>
+              <tbody>
+                {body.map((row, ri) => (
+                  <tr key={ri}>{row.map((cell, ci) => <td key={ci}>{renderInlineMarkdown(cell)}</td>)}</tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )
+        continue
+      }
+    }
+
+    // Headings
+    const hMatch = trimmed.match(/^(#{1,4})\s+(.+)$/)
+    if (hMatch) {
+      blocks.push(<div key={`h-${i}`} className="msg-h">{renderInlineMarkdown(hMatch[2])}</div>)
+      i++
+      continue
+    }
+
+    // Bullet list
+    if (/^[-*•]\s+/.test(trimmed)) {
+      const items = []
+      while (i < lines.length && /^[-*•]\s+/.test(lines[i].trim())) {
+        items.push(lines[i].trim().replace(/^[-*•]\s+/, ''))
+        i++
+      }
+      blocks.push(
+        <ul key={`ul-${i}`} className="msg-ul">
+          {items.map((item, idx) => <li key={idx}>{renderInlineMarkdown(item)}</li>)}
+        </ul>
+      )
+      continue
+    }
+
+    // Numbered list
+    if (/^\d+[.)]\s+/.test(trimmed)) {
+      const items = []
+      while (i < lines.length && /^\d+[.)]\s+/.test(lines[i].trim())) {
+        items.push(lines[i].trim().replace(/^\d+[.)]\s+/, ''))
+        i++
+      }
+      blocks.push(
+        <ol key={`ol-${i}`} className="msg-ol">
+          {items.map((item, idx) => <li key={idx}>{renderInlineMarkdown(item)}</li>)}
+        </ol>
+      )
+      continue
+    }
+
+    // Paragraph (preserve adjacent non-block lines)
+    const paraLines = []
+    while (
+      i < lines.length &&
+      lines[i].trim() &&
+      !/^(#{1,4})\s+/.test(lines[i].trim()) &&
+      !/^[-*•]\s+/.test(lines[i].trim()) &&
+      !/^\d+[.)]\s+/.test(lines[i].trim()) &&
+      !(lines[i].trim().includes('|') && lines[i].trim().split('|').length >= 3)
+    ) {
+      paraLines.push(lines[i].trim())
+      i++
+    }
+    blocks.push(
+      <p key={`p-${i}`} className="msg-p">
+        {paraLines.map((pl, pi) => (
+          <span key={pi}>{pi > 0 && <br />}{renderInlineMarkdown(pl)}</span>
+        ))}
+      </p>
+    )
+  }
+
+  return <div className="msg-md">{blocks}</div>
 }
 
 function GroviaLoader() {
@@ -1702,7 +1820,20 @@ function App() {
       const response = await fetch(`${API_BASE}/api/chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: userMessage, mode: selectedMode, language: selectedLanguage, history: historyPayload })
+        body: JSON.stringify({
+          message: userMessage,
+          mode: selectedMode,
+          language: selectedLanguage,
+          history: historyPayload,
+          cart: cart.map(i => ({
+            id: i.product.id,
+            productCode: i.product.productCode || '',
+            name: i.product.name,
+            qty: i.qty,
+            price: i.product.price,
+            unit: i.product.unit || ''
+          }))
+        })
       })
       const data = await response.json()
       if (!response.ok) throw new Error(data.error || 'Server error')
@@ -1718,21 +1849,23 @@ function App() {
           for (const add of cartAdditions) {
             if (!add?.product?.id) continue
             const qty = Math.max(1, Number(add.qty) || 1)
+            const maxStock = add.product.stock !== null && add.product.stock !== undefined ? add.product.stock : 99
+            const safeQty = Math.min(qty, maxStock)
             const idx = next.findIndex(i => i.product.id === add.product.id)
             if (idx >= 0) {
-              next[idx] = { product: add.product, qty: Math.min(next[idx].qty + qty, add.product.stock ?? 99) }
+              const targetQty = add.mode === 'set' ? safeQty : Math.min(next[idx].qty + safeQty, maxStock)
+              next[idx] = { product: add.product, qty: targetQty }
             } else {
-              next.push({ product: add.product, qty: Math.min(qty, add.product.stock ?? 99) })
+              next.push({ product: add.product, qty: safeQty })
             }
           }
           return next
         })
-        showToast(`Added ${cartAdditions.length} item(s) to your bag!`)
+        showToast(`Synced ${cartAdditions.length} item(s) in your bag!`)
       }
 
       if (paymentSessions.length > 0) {
-        setChatPaySession(paymentSessions[0])
-        showToast('Bill ready! Scan the QR code to pay.')
+        showToast('Bill ready! Review items below and tap Scan QR & Pay.')
       }
 
       if (placedOrders.length > 0) {
@@ -2133,6 +2266,21 @@ function App() {
         .message-time { font-size: 10px; color: var(--muted); }
         .message-bubble { display: inline-block; max-width: 100%; padding: 13px 16px; border-radius: 6px 18px 18px 18px; border: 1px solid rgba(0,255,136,0.26); background: rgba(2,22,12,0.36); backdrop-filter: blur(8px); color: var(--text); font-size: 14px; line-height: 1.72; text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; }
         .msg-strong { font-weight: 700; }
+        .msg-em { font-style: italic; opacity: 0.92; }
+        .msg-del { opacity: 0.6; text-decoration: line-through; }
+        .msg-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; padding: 1px 6px; border-radius: 6px; background: rgba(0,255,136,0.12); border: 1px solid rgba(0,255,136,0.22); }
+        .app.light .msg-code { background: rgba(0,150,76,0.09); border-color: rgba(0,150,76,0.22); }
+        .msg-md { white-space: normal; display: flex; flex-direction: column; gap: 8px; }
+        .msg-h { font-size: 14.5px; font-weight: 800; color: var(--green); letter-spacing: -0.01em; margin-top: 2px; }
+        .msg-p { margin: 0; line-height: 1.6; }
+        .msg-ul, .msg-ol { margin: 0; padding-left: 19px; display: flex; flex-direction: column; gap: 4px; line-height: 1.55; }
+        .msg-ul li::marker { color: var(--green); }
+        .msg-table-wrap { overflow-x: auto; border-radius: 10px; border: 1px solid var(--line); }
+        .msg-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+        .msg-table th { text-align: left; padding: 6px 10px; background: rgba(0,255,136,0.10); border-bottom: 1px solid var(--line); font-weight: 700; }
+        .msg-table td { padding: 5px 10px; border-bottom: 1px solid rgba(255,255,255,0.06); }
+        .app.light .msg-table td { border-bottom-color: rgba(0,0,0,0.06); }
+        .msg-table tr:last-child td { border-bottom: none; }
         .app.light .message-bubble:not(.error) { background: rgba(255,255,255,0.80); border-color: var(--panel-edge); }
         .message-bubble.error { display: inline-flex; align-items: flex-start; gap: 9px; border-color: rgba(248,113,113,0.45); background: rgba(239,68,68,0.14); color: #fecaca; }
         .app.light .message-bubble.error { color: #991b1b; background: rgba(254,226,226,0.88); }
@@ -2869,7 +3017,12 @@ function App() {
                                         💳 Payment Ready · {ps.id}
                                       </div>
                                       <div className="chat-order-sub">
-                                        {(ps.items || []).map(l => `${l.qty}× ${l.name}`).join(', ')} · <strong>₹{Number(ps.total).toFixed(2)}</strong>
+                                        {(() => {
+                                          const arr = ps.items || []
+                                          const head = arr.slice(0, 4).map(l => `${l.qty}× ${l.name}`).join(', ')
+                                          const extra = arr.length > 4 ? ` + ${arr.length - 4} more` : ''
+                                          return <>{head}{extra} · <strong>₹{Number(ps.total).toFixed(2)}</strong></>
+                                        })()}
                                       </div>
                                     </div>
                                     <div className="row-btn-group">
@@ -2937,7 +3090,12 @@ function App() {
                                         ✅ Order Placed · {ord.invoiceNumber || ord.orderCode}
                                       </div>
                                       <div className="chat-order-sub">
-                                        {(ord.items || []).map(l => `${l.qty}× ${l.name}`).join(', ')} · <strong>₹{Number(ord.total).toFixed(2)}</strong>
+                                        {(() => {
+                                          const arr = ord.items || []
+                                          const head = arr.slice(0, 4).map(l => `${l.qty}× ${l.name}`).join(', ')
+                                          const extra = arr.length > 4 ? ` + ${arr.length - 4} more` : ''
+                                          return <>{head}{extra} · <strong>₹{Number(ord.total).toFixed(2)}</strong></>
+                                        })()}
                                       </div>
                                     </div>
                                     <div className="row-btn-group">

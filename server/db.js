@@ -1148,10 +1148,134 @@ export async function updateAdminPassword(username, newPassword) {
 // ============================================
 
 const SEARCH_STOP_WORDS = new Set([
-    "a", "an", "the", "for", "of", "in", "on", "to", "is", "me", "my",
-    "need", "want", "buy", "get", "price", "cost", "rate", "how", "much",
-    "kg", "g", "gm", "gms", "l", "ltr", "litre", "liter", "ml", "pack", "pcs", "piece"
+    "a", "an", "the", "for", "of", "in", "on", "to", "is", "me", "my", "with", "and",
+    "need", "want", "buy", "get", "price", "cost", "rate", "how", "much", "please", "pls",
+    "kg", "kgs", "g", "gm", "gms", "gram", "grams", "l", "ltr", "litre", "liter", "litres", "liters",
+    "ml", "pack", "packs", "packet", "packets", "pcs", "pc", "piece", "pieces", "nos", "no",
+    "bottle", "bottles", "box", "boxes", "jar", "jars", "tin", "tins", "can", "cans",
+    "bag", "bags", "roll", "rolls", "bunch", "dozen", "dz", "small", "big", "large", "medium",
+    "fresh", "pure", "organic", "natural", "extra", "regular", "normal", "standard"
 ]);
+
+const GENERIC_MODIFIER_WORDS = new Set([
+    "powder", "oil", "dal", "rice", "cleaner", "liquid", "soap", "wash", "bar", "gel",
+    "paste", "brush", "cream", "lotion", "spray", "mix", "masala", "seed", "seeds",
+    "leaf", "leaves", "flour", "atta", "sugar", "salt", "salted", "free", "dark",
+    "light", "lite", "sweet", "spicy", "classic", "original", "plain", "special",
+    "premium", "india", "indias", "indian", "style", "american", "good", "day",
+    "green", "black", "red", "white", "yellow", "brown", "blue", "pink", "purple",
+    "dry", "raw", "whole", "split", "roasted", "instant", "frozen", "soft", "hard",
+    "care", "baby", "bath", "hair", "face", "body", "hand", "floor", "toilet",
+    "dish", "paper", "cups", "cup", "pad", "pads", "chips", "water", "tea", "milk"
+]);
+
+const EXACT_CATALOG_ALIASES = {
+    "haldi": "Turmeric Powder",
+    "haldi powder": "Turmeric Powder",
+    "turmeric": "Turmeric Powder",
+    "mirchi powder": "Chilli Powder",
+    "red chilli powder": "Chilli Powder",
+    "lal mirch": "Chilli Powder",
+    "lal mirch powder": "Chilli Powder",
+    "chili powder": "Chilli Powder",
+    "red chili powder": "Chilli Powder",
+    "dhania powder": "Coriander Powder",
+    "dhaniya powder": "Coriander Powder",
+    "jeera": "Cumin",
+    "cumin seeds": "Cumin",
+    "cumin powder": "Cumin",
+    "rai": "Mustard Seeds",
+    "sarson": "Mustard Seeds",
+    "mustard": "Mustard Seeds",
+    "black pepper": "Pepper",
+    "pepper powder": "Pepper",
+    "kala chana": "Black Chickpeas",
+    "chana": "Chana Dal",
+    "bengal gram": "Chana Dal",
+    "toor": "Toor Dal",
+    "arhar dal": "Toor Dal",
+    "thuvaram paruppu": "Toor Dal",
+    "urad": "Urad Dal",
+    "black gram": "Urad Dal",
+    "moong": "Moong Dal",
+    "green moong": "Green Gram",
+    "green moong dal": "Green Gram",
+    "whole moong": "Green Gram",
+    "masoor": "Masoor Dal",
+    "kidney beans": "Rajma",
+    "kidney bean": "Rajma",
+    "gingelly oil": "Sesame Oil",
+    "til oil": "Sesame Oil",
+    "nalla ennai": "Sesame Oil",
+    "peanut oil": "Groundnut Oil",
+    "ground nut oil": "Groundnut Oil",
+    "finger millet": "Ragi",
+    "ragi flour": "Ragi",
+    "eggplant": "Brinjal",
+    "aubergine": "Brinjal",
+    "okra": "Ladies Finger",
+    "bhindi": "Ladies Finger",
+    "lady finger": "Ladies Finger",
+    "ladyfinger": "Ladies Finger",
+    "bell pepper": "Capsicum",
+    "dahi": "Curd",
+    "curds": "Curd",
+    "bathing soap": "Bath Soap",
+    "whole wheat flour": "Wheat",
+    "wheat flour": "Wheat",
+    "atta": "Wheat",
+    "ponni": "Ponni Rice",
+    "sona masoori": "Sona Masoori Rice",
+    "basmati": "Basmati Rice",
+    "coriander": "Coriander Powder",
+    "scrub": "Scrub Pad",
+    "scrubber": "Scrub Pad",
+    "sponge": "Scrub Pad",
+    "steel scrubber": "Scrub Pad",
+    "dishwash": "Dishwash Liquid",
+    "dishwashing liquid": "Dishwash Liquid",
+    "dishwash gel": "Dishwash Liquid",
+    "washing powder": "Detergent",
+    "detergent powder": "Detergent",
+    "liquid detergent": "Detergent",
+    "laundry detergent": "Detergent",
+    "fabric conditioner": "Fabric Softener",
+    "aluminum foil": "Aluminium Foil",
+    "kitchen foil": "Aluminium Foil",
+    "tissue": "Tissue Paper",
+    "tissues": "Tissue Paper",
+    "facial tissue": "Tissue Paper",
+    "garbage bag": "Garbage Bags",
+    "trash bag": "Garbage Bags",
+    "trash bags": "Garbage Bags",
+    "bin bag": "Garbage Bags",
+    "bin bags": "Garbage Bags",
+    "matches": "Matchbox",
+    "match box": "Matchbox",
+    "semiaya": "Vermicelli",
+    "semiya": "Vermicelli",
+    "seviyan": "Vermicelli",
+    "maggi noodles": "Maggi",
+    "instant noodles": "Maggi",
+    "noodles": "Maggi",
+    "soft drink": "Soft Drinks",
+    "cold drink": "Soft Drinks",
+    "energy drink": "Energy Drinks",
+    "water bottle": "Packaged Water",
+    "mineral water": "Packaged Water",
+    "biscuit": "Biscuits",
+    "cookie": "Cookies",
+    "chocolate": "Chocolates",
+    "candy": "Candies",
+    "diaper": "Baby Diapers",
+    "diapers": "Baby Diapers",
+    "wipes": "Baby Wipes",
+    "deo": "Deodorant",
+    "perfume": "Deodorant",
+    "soap": "Bath Soap",
+    "toilet cleaning liquid": "Toilet Cleaner",
+    "floor cleaning liquid": "Floor Cleaner"
+};
 
 const SEARCH_SYNONYMS = {
     veggies: ["produce", "vegetable", "vegetables", "veg"],
@@ -1177,6 +1301,61 @@ function normalizeSearchText(value) {
         .trim();
 }
 
+function escapeRegex(s) {
+    return String(s || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function hasWholeWord(text, word) {
+    if (!text || !word) return false;
+    return new RegExp(`\\b${escapeRegex(word)}\\b`).test(text);
+}
+
+function singularizeWord(word) {
+    if (word.length <= 3) return word;
+    if (word.endsWith("ies") && word.length > 4) return word.slice(0, -3) + "y";
+    if (word.endsWith("oes") && word.length > 4) return word.slice(0, -2);
+    if (word.endsWith("es") && (word.endsWith("shes") || word.endsWith("ches") || word.endsWith("xes") || word.endsWith("ses"))) {
+        return word.slice(0, -2);
+    }
+    if (word.endsWith("s") && !word.endsWith("ss")) return word.slice(0, -1);
+    return word;
+}
+
+function tokensRoughlyEqual(a, b) {
+    if (!a || !b) return false;
+    if (a === b) return true;
+    return singularizeWord(a) === singularizeWord(b);
+}
+
+function cleanQueryVariants(rawQuery) {
+    const raw = String(rawQuery || "").trim();
+    if (!raw) return [];
+    const variants = [];
+    const add = (v) => {
+        const n = normalizeSearchText(v).replace(/-/g, " ").replace(/\s+/g, " ").trim();
+        if (n && !variants.includes(n)) variants.push(n);
+    };
+    const addSplit = (s) => {
+        for (const part of String(s || "").split(/\s*\/\s*|\s+or\s+/i)) {
+            if (part.trim()) add(part);
+        }
+    };
+    // Full query without parentheticals first (splitting on "/" / "or"), then parenthetical contents
+    const withoutParens = raw.replace(/\([^)]*\)/g, " ").trim();
+    if (withoutParens) {
+        add(withoutParens);
+        addSplit(withoutParens);
+    }
+    const parenMatches = raw.match(/\(([^)]+)\)/g) || [];
+    for (const pm of parenMatches) {
+        const inner = pm.slice(1, -1);
+        add(inner);
+        addSplit(inner);
+    }
+    add(raw);
+    return variants;
+}
+
 const PRODUCT_CACHE_TTL_MS = 30_000;
 let _productCache = null;
 let _productCacheAt = 0;
@@ -1186,44 +1365,46 @@ export function invalidateProductCache() {
     _productCacheAt = 0;
 }
 
-export async function listProducts({ search = "", category = "", availableOnly = false, maxPrice = null } = {}) {
+async function getAllProductsCached() {
     const sql = getSql();
     if (!sql) return [];
-    let allProducts;
     if (_productCache && Date.now() - _productCacheAt < PRODUCT_CACHE_TTL_MS) {
-        allProducts = _productCache;
-    } else {
-        const rows = await sql`
-            SELECT *
-            FROM products
-            ORDER BY
-                CASE category
-                    WHEN 'Fruits' THEN 1
-                    WHEN 'Vegetables' THEN 2
-                    WHEN 'Rice & Grains' THEN 3
-                    WHEN 'Dals & Pulses' THEN 4
-                    WHEN 'Oils & Ghee' THEN 5
-                    WHEN 'Spices & Masala' THEN 6
-                    WHEN 'Dairy Products' THEN 7
-                    WHEN 'Bakery' THEN 8
-                    WHEN 'Snacks' THEN 9
-                    WHEN 'Chocolates' THEN 10
-                    WHEN 'Beverages' THEN 11
-                    WHEN 'Frozen Foods' THEN 12
-                    WHEN 'Ready-to-Cook' THEN 13
-                    WHEN 'Personal Care' THEN 14
-                    WHEN 'Household Cleaning' THEN 15
-                    WHEN 'Baby Care' THEN 16
-                    WHEN 'Kitchen Essentials' THEN 17
-                    ELSE 99
-                END ASC,
-                COALESCE(product_code, ''),
-                id ASC
-        `;
-        allProducts = rows.map(formatProductRow);
-        _productCache = allProducts;
-        _productCacheAt = Date.now();
+        return _productCache;
     }
+    const rows = await sql`
+        SELECT *
+        FROM products
+        ORDER BY
+            CASE category
+                WHEN 'Fruits' THEN 1
+                WHEN 'Vegetables' THEN 2
+                WHEN 'Rice & Grains' THEN 3
+                WHEN 'Dals & Pulses' THEN 4
+                WHEN 'Oils & Ghee' THEN 5
+                WHEN 'Spices & Masala' THEN 6
+                WHEN 'Dairy Products' THEN 7
+                WHEN 'Bakery' THEN 8
+                WHEN 'Snacks' THEN 9
+                WHEN 'Chocolates' THEN 10
+                WHEN 'Beverages' THEN 11
+                WHEN 'Frozen Foods' THEN 12
+                WHEN 'Ready-to-Cook' THEN 13
+                WHEN 'Personal Care' THEN 14
+                WHEN 'Household Cleaning' THEN 15
+                WHEN 'Baby Care' THEN 16
+                WHEN 'Kitchen Essentials' THEN 17
+                ELSE 99
+            END ASC,
+            COALESCE(product_code, ''),
+            id ASC
+    `;
+    _productCache = rows.map(formatProductRow);
+    _productCacheAt = Date.now();
+    return _productCache;
+}
+
+export async function listProducts({ search = "", category = "", availableOnly = false, maxPrice = null } = {}) {
+    const allProducts = await getAllProductsCached();
     const qRaw = String(search || "").trim().toLowerCase();
     const q = normalizeSearchText(qRaw);
     const cat = String(category || "").trim().toLowerCase();
@@ -1244,37 +1425,45 @@ export async function listProducts({ search = "", category = "", availableOnly =
 
     const scored = filtered
         .map(p => {
-            const nameL = normalizeSearchText(p.name);
-            const catL = normalizeSearchText(p.category);
-            const subcatL = normalizeSearchText(p.subcategory);
-            const brandL = normalizeSearchText(p.brand);
-            const variantL = normalizeSearchText(p.variant);
+            const nameL = normalizeSearchText(p.name).replace(/-/g, " ");
+            const catL = normalizeSearchText(p.category).replace(/-/g, " ");
+            const subcatL = normalizeSearchText(p.subcategory).replace(/-/g, " ");
+            const brandL = normalizeSearchText(p.brand).replace(/-/g, " ");
+            const variantL = normalizeSearchText(p.variant).replace(/-/g, " ");
             const codeL = normalizeSearchText(p.productCode);
-            const badgeL = normalizeSearchText(p.badge);
-            const descL = normalizeSearchText(p.description);
-            const hay = `${codeL} ${brandL} ${nameL} ${variantL} ${catL} ${subcatL} ${badgeL} ${descL} ${normalizeSearchText(p.unit)}`.trim();
+            const badgeL = normalizeSearchText(p.badge).replace(/-/g, " ");
+            const descL = normalizeSearchText(p.description).replace(/-/g, " ");
+            const qFlat = q.replace(/-/g, " ");
+            const hay = `${codeL} ${brandL} ${nameL} ${variantL} ${catL} ${subcatL} ${badgeL} ${descL}`.trim();
 
             let score = 0;
-            if (hay.includes(q)) score += 100;
-            if (codeL && codeL === q) score += 120;
-            if (brandL && brandL.includes(q)) score += 70;
-            if (nameL.includes(q)) score += 60;
-            if (variantL && variantL.includes(q)) score += 45;
-            if (badgeL && badgeL.includes(q)) score += 50;
+            if (codeL && codeL === q) score += 200;
+            if (nameL === qFlat) score += 180;
+            else if (nameL === qFlat.replace(/s$/, "") || singularizeWord(nameL) === singularizeWord(qFlat)) score += 160;
+            else if (brandL && variantL && `${brandL} ${variantL}` === qFlat) score += 170;
 
+            if (hasWholeWord(nameL, qFlat)) score += 90;
+            else if (qFlat.length >= 4 && nameL.includes(qFlat)) score += 45;
+            if (brandL && hasWholeWord(brandL, qFlat)) score += 65;
+            if (variantL && hasWholeWord(variantL, qFlat)) score += 55;
+            if (badgeL && hasWholeWord(badgeL, qFlat)) score += 50;
+
+            let matchedTokCount = 0;
             for (const tok of tokens) {
-                if (codeL && codeL.includes(tok)) score += 35;
-                else if (nameL.includes(tok)) score += 25;
-                else if (brandL && brandL.includes(tok)) score += 24;
-                else if (variantL && variantL.includes(tok)) score += 20;
-                else if (badgeL && badgeL.includes(tok)) score += 22;
-                else if (catL.includes(tok) || subcatL.includes(tok)) score += 14;
-                else if (descL.includes(tok)) score += 10;
+                if (codeL && codeL.includes(tok)) { score += 35; matchedTokCount++; }
+                else if (hasWholeWord(nameL, tok) || hasWholeWord(nameL, singularizeWord(tok))) { score += 30; matchedTokCount++; }
+                else if (hasWholeWord(brandL, tok)) { score += 24; matchedTokCount++; }
+                else if (hasWholeWord(variantL, tok)) { score += 22; matchedTokCount++; }
+                else if (hasWholeWord(badgeL, tok)) { score += 20; matchedTokCount++; }
+                else if (hasWholeWord(catL, tok) || hasWholeWord(subcatL, tok)) { score += 12; matchedTokCount++; }
+                else if (tok.length >= 4 && nameL.includes(tok)) { score += 10; matchedTokCount++; }
+                else if (hasWholeWord(descL, tok)) { score += 6; }
                 else {
                     const syns = SEARCH_SYNONYMS[tok] || [];
-                    if (syns.some(s => hay.includes(s))) score += 8;
+                    if (syns.some(s => hasWholeWord(hay, s))) score += 8;
                 }
             }
+            if (tokens.length > 0 && matchedTokCount === tokens.length) score += 35;
 
             return { product: p, score };
         })
@@ -1282,6 +1471,108 @@ export async function listProducts({ search = "", category = "", availableOnly =
         .sort((a, b) => b.score - a.score);
 
     return scored.map(entry => entry.product);
+}
+
+// Strict high-confidence matcher for AI chat cart / order tools!
+// Prevents false positives like "sugar" -> "Amul Sugar Free Dark Chocolate",
+// "salt" -> "Lay's India's Classic Salted", "washing powder" -> "Turmeric Powder",
+// "washing bar" -> "Barley", or unmatched items silently inflating quantities.
+export async function findStrictCatalogMatch(query, { availableOnly = false } = {}) {
+    const raw = String(query || "").trim();
+    if (!raw) return null;
+    const allProducts = await getAllProductsCached();
+    const candidates = availableOnly
+        ? allProducts.filter(p => p.isAvailable && (p.stock === null || p.stock === undefined || p.stock > 0))
+        : allProducts;
+    if (candidates.length === 0) return null;
+
+    const variants = cleanQueryVariants(raw);
+    if (variants.length === 0) return null;
+
+    // Pass 1: Exact code, exact name, singular/plural exact name, or exact alias
+    for (const v of variants) {
+        const vNoStop = v.split(/\s+/).filter(t => t && !SEARCH_STOP_WORDS.has(t)).join(" ") || v;
+        const vSingular = vNoStop.split(/\s+/).map(singularizeWord).join(" ");
+
+        // Exact product code match
+        const codeMatch = candidates.find(p => normalizeSearchText(p.productCode).replace(/-/g, " ") === v);
+        if (codeMatch) return codeMatch;
+
+        // Exact alias match
+        const aliasTarget = EXACT_CATALOG_ALIASES[v] || EXACT_CATALOG_ALIASES[vNoStop] || EXACT_CATALOG_ALIASES[vSingular];
+        if (aliasTarget) {
+            const aliasNorm = normalizeSearchText(aliasTarget).replace(/-/g, " ");
+            const aliasMatch = candidates.find(p => normalizeSearchText(p.name).replace(/-/g, " ") === aliasNorm);
+            if (aliasMatch) return aliasMatch;
+        }
+
+        // Exact normalized product name or brand+variant match
+        const exactMatch = candidates.find(p => {
+            const pn = normalizeSearchText(p.name).replace(/-/g, " ");
+            const pnSingular = pn.split(/\s+/).map(singularizeWord).join(" ");
+            const bv = normalizeSearchText(`${p.brand || ""} ${p.variant || ""}`).replace(/-/g, " ").trim();
+            return pn === v || pn === vNoStop || pnSingular === vSingular || (bv && (bv === v || bv === vNoStop));
+        });
+        if (exactMatch) return exactMatch;
+    }
+
+    // Pass 2: Strict whole-word token coverage match (zero weak substring hacks!)
+    let best = null;
+    let bestScore = 0;
+
+    for (const v of variants) {
+        const qTokens = v
+            .split(/\s+/)
+            .filter(t => t.length >= 2 && !SEARCH_STOP_WORDS.has(t));
+        if (qTokens.length === 0) continue;
+
+        const hasFreeInQuery = qTokens.includes("free");
+        const hasChocInQuery = qTokens.some(t => t.includes("choc") || t === "amul" || t === "cadbury" || t === "nestle");
+        const hasSnackInQuery = qTokens.some(t => t.includes("lay") || t.includes("chip") || t.includes("bingo") || t.includes("pringle") || t === "salted");
+
+        // Disallow single generic modifier word from fuzzy-matching a multi-word product!
+        if (qTokens.length === 1 && GENERIC_MODIFIER_WORDS.has(qTokens[0])) continue;
+
+        for (const p of candidates) {
+            const pn = normalizeSearchText(p.name).replace(/-/g, " ");
+            const pv = normalizeSearchText(p.variant).replace(/-/g, " ");
+            const pb = normalizeSearchText(p.brand).replace(/-/g, " ");
+            const pTokens = pn.split(/\s+/).filter(Boolean);
+            const bvTokens = `${pb} ${pv}`.trim().split(/\s+/).filter(Boolean);
+            const allProdTokens = Array.from(new Set([...pTokens, ...bvTokens]));
+
+            // Hard safety guards against common grocery false positives
+            if (!hasFreeInQuery && pTokens.includes("free")) continue;
+            if (!hasChocInQuery && p.category === "Chocolates") continue;
+            if (!hasSnackInQuery && p.subcategory === "Potato Chips" && !qTokens.includes("potato")) continue;
+
+            // Every query token must match a WHOLE word (or singular/plural) in the product name/brand/variant
+            const allQueryMatched = qTokens.every(qt =>
+                allProdTokens.some(pt => tokensRoughlyEqual(qt, pt))
+            );
+            if (!allQueryMatched) continue;
+
+            // Also ensure at least one matched token is a non-generic distinguishing word
+            const hasDistinguishing = qTokens.some(qt => !GENERIC_MODIFIER_WORDS.has(qt) && !GENERIC_MODIFIER_WORDS.has(singularizeWord(qt)));
+            if (!hasDistinguishing) continue;
+
+            // Coverage check: prevent 1 word from matching a 5-word unrelated product
+            const matchedProdCount = pTokens.filter(pt =>
+                qTokens.some(qt => tokensRoughlyEqual(qt, pt))
+            ).length;
+            const prodCoverage = pTokens.length > 0 ? matchedProdCount / pTokens.length : 0;
+            if (qTokens.length === 1 && prodCoverage < 0.5) continue;
+            if (qTokens.length >= 2 && matchedProdCount === 0) continue;
+
+            const score = (allQueryMatched ? 100 : 0) + prodCoverage * 60 + matchedProdCount * 15 - Math.abs(pTokens.length - qTokens.length) * 8;
+            if (score > bestScore) {
+                bestScore = score;
+                best = p;
+            }
+        }
+    }
+
+    return bestScore >= 120 ? best : null;
 }
 
 export async function getProductById(id) {

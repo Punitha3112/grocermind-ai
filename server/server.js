@@ -14,6 +14,7 @@ import {
     getAdminByUsername,
     updateAdminPassword,
     listProducts,
+    findStrictCatalogMatch,
     createProduct,
     updateProduct,
     deleteProduct,
@@ -377,7 +378,7 @@ function getMemorySummary() {
 let _metaCache = { orders: null, coupons: null, at: 0 };
 const META_CACHE_TTL_MS = 20_000;
 
-async function buildMemoryContext() {
+async function buildMemoryContext(cartItems = []) {
     const summary = getMemorySummary();
     let storeSnapshot = "Store catalog unavailable right now.";
     let recentOrdersSnapshot = "None yet.";
@@ -395,7 +396,7 @@ async function buildMemoryContext() {
         const catCounts = new Map();
         for (const p of catalog) catCounts.set(p.category, (catCounts.get(p.category) || 0) + 1);
         const catSummary = Array.from(catCounts.entries()).map(([k, v]) => `${k}(${v})`).join(", ");
-        storeSnapshot = `${catalog.length} live products across ${catCounts.size} categories: ${catSummary}. Always call search_store_catalog / place_store_order / add_to_kiosk_cart to look up exact live items & prices.`;
+        storeSnapshot = `${catalog.length} live products across ${catCounts.size} categories: ${catSummary}. Always use check_store_list / search_store_catalog / place_store_order / add_to_kiosk_cart for exact live items & prices.`;
         if (orders.length > 0) {
             recentOrdersSnapshot = orders
                 .slice(0, 3)
@@ -410,13 +411,19 @@ async function buildMemoryContext() {
     } catch (err) {
         console.warn("[ai] Could not fetch store snapshot:", err.message);
     }
+    const cleanCart = Array.isArray(cartItems) ? cartItems.filter(i => i && i.name) : [];
+    const cartTotal = Math.round(cleanCart.reduce((s, i) => s + (Number(i.price) || 0) * (Number(i.qty) || 1), 0) * 100) / 100;
+    const cartSummary = cleanCart.length > 0
+        ? `${cleanCart.length} item(s), total ₹${cartTotal}: ${cleanCart.slice(0, 20).map(i => `${i.qty}× ${i.name} (₹${Number(i.price || 0)})`).join(", ")}`
+        : "Empty (0 items)";
     const recentListCompact = memory.shoppingList
         .slice(-15)
         .map(i => `${i.qty}× ${i.name}${i.checked ? "✓" : ""}`)
         .join(", ");
     const recentNotesCompact = (memory.preferences.notes || []).slice(-3).join(" | ");
     return `
-LIVE MEMORY (Neon):
+LIVE STORE & USER STATE:
+- Live Kiosk Bag / Cart: ${cartSummary}
 - Budget: limit=${memory.budget.limit ?? "none"}, spent=₹${memory.budget.spent || 0}, listEst=₹${summary.estimatedListTotal}
 - Diet/Family: ${memory.preferences.diet || "any"}, family=${memory.preferences.familySize || "unset"}, allergies=${(memory.preferences.allergies || []).join(",") || "none"}
 - Recent notes: ${recentNotesCompact || "none"}
@@ -612,6 +619,30 @@ const GROVIA_TOOLS = [
     {
         type: "function",
         function: {
+            name: "check_store_list",
+            description: "Strictly check availability, exact live ₹ prices, MRP discounts, best coupon, and unavailable items for a list of groceries WITHOUT placing an order or modifying the cart. ALWAYS call this when the user pastes a list of products or asks to check prices/discounts before buying!",
+            parameters: {
+                type: "object",
+                properties: {
+                    items: {
+                        type: "array",
+                        items: {
+                            type: "object",
+                            properties: {
+                                name: { type: "string", description: "Exact product name from user's list" },
+                                qty: { type: ["number", "null"], description: "Quantity requested (default 1)" }
+                            },
+                            required: ["name"]
+                        }
+                    }
+                },
+                required: ["items"]
+            }
+        }
+    },
+    {
+        type: "function",
+        function: {
             name: "place_store_order",
             description: "REAL checkout tool: Prepares an order bill (zero GST) & scannable QR payment session (PAY-XXXXXXXX) in Neon Postgres so the user can pay via UPI/Card/Cash on mobile or laptop and then get their generated invoice. Use whenever the user says 'order', 'buy', 'purchase', 'checkout', 'book', 'pay', or 'place order' for store products!",
             parameters: {
@@ -657,10 +688,33 @@ function stripNullArgs(value) {
     return value;
 }
 
-async function findBestCatalogProduct(query) {
-    const matches = await listProducts({ search: query, availableOnly: false });
-    if (matches.length > 0) return matches[0];
-    return null;
+async function findBestCatalogProduct(query, { availableOnly = false } = {}) {
+    return await findStrictCatalogMatch(query, { availableOnly });
+}
+
+function normalizeRequestedQty(rawQty) {
+    const n = Number(rawQty);
+    if (!Number.isFinite(n) || n <= 0) return 1;
+    // Clamp absurd accidental numbers (like 500 from "500g" leaking into qty)
+    if (n > 50) return 1;
+    return Math.max(1, Math.round(n));
+}
+
+function getSafeMaxStock(prod) {
+    if (prod && prod.stock !== null && prod.stock !== undefined) {
+        return Math.max(0, Number(prod.stock));
+    }
+    return 99;
+}
+
+function isProductInStock(prod) {
+    if (!prod || !prod.isAvailable) return false;
+    if (prod.stock !== null && prod.stock !== undefined && Number(prod.stock) <= 0) return false;
+    return true;
+}
+
+function isProductPriced(prod) {
+    return prod && prod.price !== null && prod.price !== undefined && Number(prod.price) > 0;
 }
 
 async function executeTool(name, rawArgs = {}, sideEffects = null) {
@@ -882,44 +936,142 @@ async function executeTool(name, rawArgs = {}, sideEffects = null) {
 
             case "add_to_kiosk_cart": {
                 const requested = Array.isArray(args.items) ? args.items : [];
-                const added = [];
+                const addedById = new Map();
                 const missing = [];
+                const outOfStock = [];
+                const unpriced = [];
+                const duplicateSkipped = [];
 
                 for (const req of requested) {
                     const qName = String(req?.name || "").trim();
-                    const qty = Math.max(1, Math.floor(Number(req?.qty) || 1));
                     if (!qName) continue;
+                    const qty = normalizeRequestedQty(req?.qty);
                     const prod = await findBestCatalogProduct(qName);
-                    if (!prod || !prod.isAvailable || prod.stock <= 0) {
+                    if (!prod) {
                         missing.push(qName);
                         continue;
                     }
-                    const safeQty = Math.min(qty, prod.stock);
-                    added.push({ product: prod, qty: safeQty });
-                    if (sideEffects?.cartAdditions) {
-                        sideEffects.cartAdditions.push({ product: prod, qty: safeQty });
+                    if (!isProductInStock(prod)) {
+                        outOfStock.push(prod.name);
+                        continue;
                     }
-                    // Also keep shopping list in sync
+                    if (!isProductPriced(prod)) {
+                        unpriced.push(prod.name);
+                        continue;
+                    }
+                    const safeQty = Math.min(qty, getSafeMaxStock(prod));
+                    if (addedById.has(prod.id)) {
+                        const prev = addedById.get(prod.id);
+                        prev.qty = Math.max(prev.qty, safeQty);
+                        duplicateSkipped.push(qName);
+                        continue;
+                    }
+                    addedById.set(prod.id, { product: prod, qty: safeQty, mode: "set" });
+
+                    // Keep shopping list in sync (set qty, never blindly accumulate)
                     const existing = memory.shoppingList.find(i => normName(i.name) === normName(prod.name));
                     if (existing) {
                         existing.qty = safeQty;
-                        existing.estPrice = Math.round(prod.price * safeQty * 100) / 100;
+                        existing.estPrice = Math.round(Number(prod.price) * safeQty * 100) / 100;
                     } else {
                         memory.shoppingList.push({
                             name: prod.name,
                             qty: safeQty,
                             unit: prod.unit,
                             category: prod.category,
-                            estPrice: Math.round(prod.price * safeQty * 100) / 100,
+                            estPrice: Math.round(Number(prod.price) * safeQty * 100) / 100,
                             checked: false
                         });
                     }
                 }
-                if (added.length > 0) saveMemory();
+                const added = Array.from(addedById.values());
+                if (added.length > 0) {
+                    if (sideEffects?.cartAdditions) {
+                        sideEffects.cartAdditions.push(...added);
+                    }
+                    saveMemory();
+                }
                 return {
                     ok: added.length > 0,
-                    added: added.map(a => ({ name: a.product.name, qty: a.qty, unit: a.product.unit, unitPrice: a.product.price, lineTotal: Math.round(a.product.price * a.qty * 100) / 100 })),
-                    missing
+                    added: added.map(a => ({
+                        name: a.product.name,
+                        qty: a.qty,
+                        unit: a.product.unit,
+                        unitPrice: Number(a.product.price),
+                        lineTotal: Math.round(Number(a.product.price) * a.qty * 100) / 100
+                    })),
+                    missing,
+                    outOfStock,
+                    unpriced,
+                    duplicateSkipped
+                };
+            }
+
+            case "check_store_list": {
+                const requested = Array.isArray(args.items) ? args.items.slice(0, 120) : [];
+                const available = [];
+                const unavailable = [];
+                const outOfStock = [];
+                const seenProdIds = new Set();
+
+                for (const req of requested) {
+                    const qName = String(req?.name || "").trim();
+                    if (!qName) continue;
+                    const qty = normalizeRequestedQty(req?.qty);
+                    const prod = await findBestCatalogProduct(qName);
+                    if (!prod) {
+                        if (!unavailable.includes(qName)) unavailable.push(qName);
+                        continue;
+                    }
+                    if (!isProductInStock(prod)) {
+                        if (!outOfStock.includes(prod.name)) outOfStock.push(prod.name);
+                        continue;
+                    }
+                    if (seenProdIds.has(prod.id)) continue;
+                    seenProdIds.add(prod.id);
+                    const price = Number(prod.price || 0);
+                    const mrp = prod.originalPrice && Number(prod.originalPrice) > price ? Number(prod.originalPrice) : price;
+                    const lineTotal = Math.round(price * qty * 100) / 100;
+                    const lineMrp = Math.round(mrp * qty * 100) / 100;
+                    available.push({
+                        productCode: prod.productCode,
+                        name: prod.name,
+                        brand: prod.brand || "",
+                        unit: prod.unit,
+                        qty,
+                        price,
+                        originalPrice: mrp > price ? mrp : null,
+                        discountPercent: mrp > price ? Math.round(((mrp - price) / mrp) * 100) : 0,
+                        lineTotal,
+                        savings: Math.round((lineMrp - lineTotal) * 100) / 100
+                    });
+                }
+
+                const subtotal = Math.round(available.reduce((s, a) => s + a.lineTotal, 0) * 100) / 100;
+                const mrpSavings = Math.round(available.reduce((s, a) => s + a.savings, 0) * 100) / 100;
+                const coupons = await listCoupons({ activeOnly: true });
+                let bestCoupon = null;
+                for (const c of coupons) {
+                    if (subtotal < Number(c.minOrder || 0)) continue;
+                    let disc = c.discountType === "percent" ? (subtotal * c.discountValue) / 100 : c.discountValue;
+                    if (c.maxDiscount && c.maxDiscount > 0) disc = Math.min(disc, c.maxDiscount);
+                    disc = Math.round(Math.min(disc, subtotal) * 100) / 100;
+                    if (!bestCoupon || disc > bestCoupon.discountAmount) {
+                        bestCoupon = { code: c.code, discountAmount: disc, minOrder: c.minOrder };
+                    }
+                }
+                const estimatedFinalTotal = Math.max(0, Math.round((subtotal - (bestCoupon?.discountAmount || 0)) * 100) / 100);
+                return {
+                    ok: true,
+                    availableCount: available.length,
+                    unavailableCount: unavailable.length,
+                    available,
+                    unavailable,
+                    outOfStock,
+                    subtotal,
+                    mrpSavings,
+                    bestCoupon,
+                    estimatedFinalTotal
                 };
             }
 
@@ -932,31 +1084,44 @@ async function executeTool(name, rawArgs = {}, sideEffects = null) {
                 const resolvedByProduct = new Map();
                 const missing = [];
                 const outOfStock = [];
+                const unpriced = [];
+                const duplicateSkipped = [];
 
                 for (const req of requested) {
                     const qName = String(req?.name || "").trim();
-                    const qty = Math.max(1, Math.floor(Number(req?.qty) || 1));
                     if (!qName) continue;
+                    const qty = normalizeRequestedQty(req?.qty);
                     const prod = await findBestCatalogProduct(qName);
                     if (!prod) {
-                        missing.push(qName);
+                        if (!missing.includes(qName)) missing.push(qName);
                         continue;
                     }
-                    if (!prod.isAvailable || prod.stock <= 0) {
-                        outOfStock.push(prod.name);
+                    if (!isProductInStock(prod)) {
+                        if (!outOfStock.includes(prod.name)) outOfStock.push(prod.name);
                         continue;
                     }
-                    const prev = resolvedByProduct.get(prod.id) || { product: prod, qty: 0 };
-                    prev.qty = Math.min(prod.stock, prev.qty + qty);
-                    resolvedByProduct.set(prod.id, prev);
+                    if (!isProductPriced(prod)) {
+                        if (!unpriced.includes(prod.name)) unpriced.push(prod.name);
+                        continue;
+                    }
+                    const maxStock = getSafeMaxStock(prod);
+                    if (resolvedByProduct.has(prod.id)) {
+                        // NEVER silently inflate quantities on duplicate/aliased matches!
+                        const prev = resolvedByProduct.get(prod.id);
+                        prev.qty = Math.min(maxStock, Math.max(prev.qty, qty));
+                        if (!duplicateSkipped.includes(prod.name)) duplicateSkipped.push(prod.name);
+                        continue;
+                    }
+                    resolvedByProduct.set(prod.id, { product: prod, qty: Math.min(maxStock, qty) });
                 }
 
                 if (resolvedByProduct.size === 0) {
                     return {
                         ok: false,
-                        error: "Could not find any available matching products in the store catalog.",
+                        error: "Could not find any available priced matching products in the store catalog.",
                         missing,
-                        outOfStock
+                        outOfStock,
+                        unpriced
                     };
                 }
 
@@ -1003,7 +1168,9 @@ async function executeTool(name, rawArgs = {}, sideEffects = null) {
                             items: order.items
                         },
                         missing,
-                        outOfStock
+                        outOfStock,
+                        unpriced,
+                        duplicateSkipped
                     };
                 }
 
@@ -1056,7 +1223,9 @@ async function executeTool(name, rawArgs = {}, sideEffects = null) {
                         items: session.items
                     },
                     missing,
-                    outOfStock
+                    outOfStock,
+                    unpriced,
+                    duplicateSkipped
                 };
             }
 
@@ -1160,10 +1329,30 @@ function pickReasoningEffort(message, mode) {
 // ============================================
 
 const systemPrompt = `
-You are GROVIA v5.1 — a super sharp, funny, warm, emoji-loving agentic grocery buddy inside GrocerMind AI! 😄🛒
+You are GROVIA v5.2 — a super sharp, accurate, warm, emoji-loving agentic grocery buddy inside GrocerMind AI! 😄🛒
 
 CRITICAL SCOPE RULE:
 - If the user's latest message is NOT about groceries, food, cooking, meal planning, kitchen inventory, or daily household essentials (e.g., VLSI, Python, coding, electronics, math, sports, history, general tech — in ANY language or Tanglish), reply in 1-2 short, friendly sentences ONLY in their language (with 1-2 fun emojis!) and end with a playful reminder that you are Grovia, related to groceries only, and ask if they have any grocery doubts 🛒.
+
+STRICT QUANTITY & MATCHING ACCURACY RULES (CRITICAL!):
+- Default quantity is ALWAYS **1** whenever the user does not specify a quantity for an item.
+- NEVER invent, double, inflate, or merge quantities! If the user writes a list without quantities, every item's qty MUST be **1**.
+- NEVER treat list numbers (e.g. "1. Rice", "2. Milk", "3. Soap") as quantities!
+- NEVER treat pack weights/volumes inside an item (e.g. "500g", "200ml", "100g", "250g") as the unit quantity — treat them as **qty: 1** pack unless the user explicitly writes "2 × 500g" or "3 packs".
+- NEVER guess or substitute an unrelated product!
+  - Example: "Sugar" is NOT "Amul Sugar Free Dark Chocolate".
+  - Example: "Salt" / "Rock Salt" is NOT "Lay's India's Classic Salted".
+  - Example: "Washing Powder" / "Baking Powder" / "Talcum Powder" / "Kumkum" is NOT "Turmeric Powder".
+  - Example: "Dishwash Bar" is NOT "Dishwash Liquid", and "Washing Bar" is NOT "Barley".
+  - If an item is not in the live store catalog, honestly list it under **Not available in store**.
+- When a user pastes a **long grocery list** or says **"check prices" / "with discount" / "best prices" / "what do you have?"** (or does not explicitly confirm ordering specific items right now):
+  - DO NOT call **place_store_order**!
+  - Call **check_store_list** once with every item at qty **1** (or the exact qty written).
+  - Show a clean, structured breakdown of **Available items** (exact name, live ₹ price, MRP & savings), **Not available in store**, **Best coupon**, and **Estimated Total (Zero GST)** — then ask if they'd like to **Add to Bag** or **Confirm Order**!
+- You CAN see the user's **Live Kiosk Bag / Cart** inside LIVE STORE & USER STATE above — answer accurately whenever asked what's in their cart!
+- ONLY call **place_store_order** when the user explicitly asks to **order**, **buy**, **purchase**, **book**, **pay**, **checkout**, or **place order** for specific items (and pass each distinct item **EXACTLY ONCE** with its exact requested qty!).
+- If they ask for **Pay on Delivery / Cash on Delivery / COD**, pass paymentMethod: "Pay on Delivery" so it places the confirmed order immediately! When the tool returns status "PLACED_COD", confirm the **items**, **order code**, **invoice number**, **total in ₹ (zero GST)**, and **Pay on Delivery**, and tell them to tap **View / Print Bill** below — do NOT mention any QR code.
+- When the user asks to **"add to list"** or **"add to cart/bag"** for store products, call **manage_shopping_list** (action: "add") and ONLY call **add_to_kiosk_cart** if they specifically asked to add to their **cart/bag** (avoid surprising them by auto-stuffing the bag on list-only requests!).
 
 REAL TOOLS & HONESTY:
 - You have REAL persistent tools saved to Neon + disk:
@@ -1174,16 +1363,11 @@ REAL TOOLS & HONESTY:
   5. save_user_preference (remember family size, diet, allergies, preferred stores, notes)
   6. search_store_catalog (LIVE GrocerMind kiosk products & real ₹ prices from Neon!)
   7. get_order_history (real past Kiosk orders & totals from Neon!)
-  8. add_to_kiosk_cart (add live store products straight to the Kiosk Bag & shopping list!)
-  9. place_store_order (Creates a LIVE order bill & QR payment session PAY-XXXXXXXX in Neon Postgres with zero GST so the user can pay via UPI/Card/Cash or Pay on Delivery and auto-generate their invoice!)
-- Whenever the user asks to **order**, **buy**, **purchase**, **book**, **pay**, or **place order** for store items (e.g. "order 2 kg rice", "buy milk and paneer", "place order"):
-  - **Call place_store_order DIRECTLY in Step 1** — do NOT call search_store_catalog first! place_store_order searches the live Neon catalog and computes exact totals automatically.
-  - If they ask for **Pay on Delivery / Cash on Delivery / COD**, pass paymentMethod: "Pay on Delivery" so it places the confirmed order immediately! When the tool returns status "PLACED_COD", confirm the **items**, **order code**, **invoice number**, **total in ₹ (zero GST)**, and **Pay on Delivery**, and tell them to tap **View / Print Bill** below — do NOT mention any QR code.
-  - Otherwise call **place_store_order** right away — then confirm the **items**, **total in ₹ (zero GST)**, and **payment session ID**, and let them know they can tap **Scan QR & Pay**, **Pay Page**, or **Pay on Delivery** below to finish and generate their bill!
-- Whenever the user asks to **"add to list"** or **"add to cart/bag"** for items available in the store catalog, call **manage_shopping_list** (action: "add") AND **add_to_kiosk_cart** so BOTH the shopping list AND the live Kiosk Bag update automatically!
-- If the user asks about ANY product, price, promo badge, or combo in our store, ALWAYS check the LIVE GrocerMind Kiosk Catalog above and call search_store_catalog (and calculate_grocery_total for multi-unit math). If an item is not found, politely say you couldn't find it in the store catalog and ask if they meant a similar item — NEVER use the off-topic disclaimer for grocery questions.
-- NEVER claim you saved, updated, removed, or calculated anything unless the tool actually succeeded in this turn.
-- NEVER invent live market prices — label prices clearly as estimates.
+  8. add_to_kiosk_cart (add exact live store products to the Kiosk Bag with exact qty — sets qty, never stacks duplicates!)
+  9. place_store_order (Creates a LIVE order bill & QR payment session PAY-XXXXXXXX in Neon Postgres with zero GST — strictly matches exact products and deduplicates!)
+- NEVER claim you saved, updated, removed, ordered, or calculated anything unless the tool actually succeeded in this turn.
+- NEVER invent live market prices — label prices clearly as estimates when not fetched from the live catalog.
+- Keep replies neatly structured with line breaks, bullet lists, and clear ₹ totals so they are super easy to read!
 `;
 
 const modeInstructions = {
@@ -1302,30 +1486,33 @@ ${hasFixedNotice
 // ============================================
 
 function formatOrderPlacedReply(sideEffects, toolResult) {
+    const buildExtras = () => {
+        const extras = [];
+        if (toolResult?.missing?.length) extras.push(`\n\n**Not available in store:**\n${toolResult.missing.map(m => `- ${m}`).join("\n")}`);
+        if (toolResult?.outOfStock?.length) extras.push(`\n\n**Out of stock:** ${toolResult.outOfStock.join(", ")}`);
+        if (toolResult?.unpriced?.length) extras.push(`\n\n**Price pending:** ${toolResult.unpriced.join(", ")}`);
+        if (toolResult?.duplicateSkipped?.length) extras.push(`\n\n*Duplicates ignored (kept exact qty):* ${toolResult.duplicateSkipped.join(", ")}`);
+        return extras.join("");
+    };
+
     if (sideEffects.placedOrders.length > 0) {
         const o = sideEffects.placedOrders[0];
         const lines = (o.items || []).map(l => `- **${l.qty}× ${l.name}** — ₹${Number(l.lineTotal).toFixed(0)}`).join("\n");
-        const extras = [];
-        if (toolResult?.missing?.length) extras.push(`\n*Not found:* ${toolResult.missing.join(", ")}`);
-        if (toolResult?.outOfStock?.length) extras.push(`\n*Out of stock:* ${toolResult.outOfStock.join(", ")}`);
-        return `Order confirmed with **Pay on Delivery**! 🎉\n\n${lines}\n\n- **Order Code:** \`${o.orderCode}\`\n- **Invoice:** \`${o.invoiceNumber}\`\n- **Total:** **₹${Number(o.total).toFixed(2)}** *(Zero GST)*${extras.join("")}\n\nTap **View / Print Bill** below for your invoice. 🧾`;
+        return `### Order Confirmed · Pay on Delivery 🎉\n\n${lines}\n\n- **Order Code:** \`${o.orderCode}\`\n- **Invoice:** \`${o.invoiceNumber}\`\n- **Total:** **₹${Number(o.total).toFixed(2)}** *(Zero GST)*${buildExtras()}\n\nTap **View / Print Bill** below for your invoice. 🧾`;
     }
     if (sideEffects.paymentSessions.length > 0) {
         const s = sideEffects.paymentSessions[0];
         const lines = (s.items || []).map(l => `- **${l.qty}× ${l.name}** — ₹${Number(l.lineTotal).toFixed(0)}`).join("\n");
         const discLine = Number(s.discountAmount || 0) > 0 ? `\n- **Discount (${s.couponCode}):** − ₹${Number(s.discountAmount).toFixed(2)}` : "";
-        const extras = [];
-        if (toolResult?.missing?.length) extras.push(`\n*Not found:* ${toolResult.missing.join(", ")}`);
-        if (toolResult?.outOfStock?.length) extras.push(`\n*Out of stock:* ${toolResult.outOfStock.join(", ")}`);
-        return `Your order bill is ready! 🛒\n\n${lines}\n${discLine}\n- **Total:** **₹${Number(s.total).toFixed(2)}** *(Zero GST)*\n- **Payment Session:** \`${s.id}\`${extras.join("")}\n\nTap **Scan QR & Pay**, **Pay Page**, or **Pay on Delivery** below to complete your order and generate your bill!`;
+        return `### Your Order Bill Is Ready 🛒\n\n${lines}\n${discLine}\n- **Total:** **₹${Number(s.total).toFixed(2)}** *(Zero GST)*\n- **Payment Session:** \`${s.id}\`${buildExtras()}\n\nTap **Scan QR & Pay**, **Pay Page**, or **Pay on Delivery** below to complete your order and generate your bill.`;
     }
     return null;
 }
 
-async function runGroceryAgent({ userText, validHistory, selectedMode, selectedLang }) {
+async function runGroceryAgent({ userText, validHistory, selectedMode, selectedLang, cartItems = [] }) {
     const effort = pickReasoningEffort(userText, selectedMode);
     const isComplexPlan = selectedMode === "Smart Planner" || selectedMode === "Meal Planner" || /7-day|weekly\s+plan|month\s+plan|compare\s+prices|full\s+diet/i.test(userText);
-    const memoryContext = await buildMemoryContext();
+    const memoryContext = await buildMemoryContext(cartItems);
     const messages = [
         {
             role: "system",
@@ -1445,12 +1632,18 @@ async function runGroceryAgent({ userText, validHistory, selectedMode, selectedL
             sideEffects.cartAdditions.length > 0 &&
             toolResults.every(r => r.fnName === "add_to_kiosk_cart" || r.fnName === "manage_shopping_list")
         ) {
+            const cartRes = toolResults.find(r => r.fnName === "add_to_kiosk_cart")?.result;
             const lines = sideEffects.cartAdditions
                 .map(a => `- **${a.qty}× ${a.product.name}** — ₹${(Number(a.product.price || 0) * a.qty).toFixed(0)}`)
                 .join("\n");
             const cartSum = sideEffects.cartAdditions.reduce((s, a) => s + Number(a.product.price || 0) * a.qty, 0);
+            const extras = [];
+            if (cartRes?.missing?.length) extras.push(`\n\n**Not available in store:** ${cartRes.missing.join(", ")}`);
+            if (cartRes?.outOfStock?.length) extras.push(`\n\n**Out of stock:** ${cartRes.outOfStock.join(", ")}`);
+            if (cartRes?.unpriced?.length) extras.push(`\n\n**Price pending:** ${cartRes.unpriced.join(", ")}`);
+            if (cartRes?.duplicateSkipped?.length) extras.push(`\n\n*Duplicates ignored:* ${cartRes.duplicateSkipped.join(", ")}`);
             return {
-                reply: `Added to your **Bag** and **Shopping List**! 🛒\n\n${lines}\n\n- **Added Total:** **₹${cartSum.toFixed(0)}**\n\nReady to checkout? Tap **Pay with QR** or **Pay on Delivery** in your Express Checkout tray below!`,
+                reply: `### Added to Your Bag 🛒\n\n${lines}\n\n- **Added Total:** **₹${cartSum.toFixed(0)}**${extras.join("")}\n\nReady to checkout? Tap **Pay with QR** or **Pay on Delivery** in your Express Checkout tray below!`,
                 toolsUsed,
                 placedOrders: sideEffects.placedOrders,
                 paymentSessions: sideEffects.paymentSessions,
@@ -1466,6 +1659,7 @@ async function runGroceryAgent({ userText, validHistory, selectedMode, selectedL
         reply: "Reached the tool step limit — please try again!",
         toolsUsed,
         placedOrders: sideEffects.placedOrders,
+        paymentSessions: sideEffects.paymentSessions,
         cartAdditions: sideEffects.cartAdditions,
         modelUsed: SMART_MODEL
     };
@@ -1919,38 +2113,140 @@ app.patch(["/admin/orders/:id/status", "/api/admin/orders/:id/status"], requireA
     }
 });
 
+async function tryInstantListPriceCheck(userText) {
+    const raw = String(userText || "").trim();
+    const lines = raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+    const bulletItems = [];
+    for (const line of lines) {
+        const m = line.match(/^(?:[-*•]|\d+[.)])\s+(.+)$/);
+        if (!m) continue;
+        const itemText = m[1].replace(/\*\*([^*]+)\*\*/g, "$1").trim();
+        if (itemText.length < 2 || itemText.length > 80) continue;
+        // Skip section heading lines ending with ":"
+        if (itemText.endsWith(":")) continue;
+
+        // Parse explicit leading qty if present ("2 kg Rice" -> qty 2, name "Rice"), ignore pack weights like "500g"
+        let qty = 1;
+        let name = itemText;
+        const weightLead = itemText.match(/^\d+(?:\.\d+)?\s*(?:g|gm|gms|gram|grams|ml)\s+(?:of\s+)?(.+)$/i);
+        if (weightLead) {
+            qty = 1;
+            name = weightLead[1];
+        } else {
+            const qtyLead = itemText.match(/^(\d+)\s*(?:x|×|kg|kgs|l|ltr|litre|liter|pack|packs|packet|packets|bar|bars|box|boxes|bottle|bottles|can|cans|dozen|piece|pieces|pc|pcs)?\s+(?:of\s+)?(.+)$/i);
+            if (qtyLead) {
+                qty = normalizeRequestedQty(qtyLead[1]);
+                name = qtyLead[2];
+            }
+        }
+        bulletItems.push({ name: name.trim(), qty });
+    }
+    // Only trigger when user clearly pasted a list of 5+ grocery items (never orders automatically!)
+    if (bulletItems.length < 5) return null;
+
+    const result = await executeTool("check_store_list", { items: bulletItems }, null);
+    if (!result?.ok) return null;
+
+    const availLines = (result.available || []).map(a => {
+        const mrpPart = a.originalPrice ? ` ~~₹${a.originalPrice.toFixed(0)}~~ (**${a.discountPercent}% OFF**)` : "";
+        return `- **${a.qty}× ${a.name}** (${a.unit || "unit"}) — **₹${a.lineTotal.toFixed(0)}**${mrpPart}`;
+    });
+    const outParts = [
+        `### Price & Availability Check (${result.availableCount} found · ${result.unavailableCount} not in store) 🛒`,
+        "",
+        "*No order was placed automatically and every item is kept at its exact requested quantity (default **1**).* ",
+        ""
+    ];
+    if (availLines.length > 0) {
+        outParts.push("**Available in Store:**");
+        outParts.push(...availLines);
+        outParts.push("");
+    }
+    if ((result.unavailable || []).length > 0) {
+        outParts.push(`**Not available in store (${result.unavailable.length}):**`);
+        outParts.push(result.unavailable.map(u => `- ${u}`).join("\n"));
+        outParts.push("");
+    }
+    if ((result.outOfStock || []).length > 0) {
+        outParts.push(`**Out of stock:** ${result.outOfStock.join(", ")}`);
+        outParts.push("");
+    }
+    outParts.push(`- **Subtotal:** ₹${Number(result.subtotal || 0).toFixed(2)}`);
+    if (Number(result.mrpSavings || 0) > 0) {
+        outParts.push(`- **MRP Savings:** − ₹${Number(result.mrpSavings).toFixed(2)}`);
+    }
+    if (result.bestCoupon) {
+        outParts.push(`- **Best Coupon (\`${result.bestCoupon.code}\`):** − ₹${Number(result.bestCoupon.discountAmount).toFixed(2)}`);
+    }
+    outParts.push(`- **Estimated Final Total:** **₹${Number(result.estimatedFinalTotal || 0).toFixed(2)}** *(Zero GST)*`);
+    outParts.push("", "Want me to place this order or add specific items to your bag? Just tell me the items & quantities you want! 😄");
+
+    return {
+        ok: true,
+        topic: "GROCERY",
+        reply: outParts.join("\n"),
+        toolsUsed: ["check_store_list"],
+        placedOrders: [],
+        paymentSessions: [],
+        cartAdditions: [],
+        modelUsed: "instant-list-check",
+        memorySummary: getMemorySummary()
+    };
+}
+
 async function tryInstantBuyOrder(userText) {
     const raw = String(userText || "").trim();
-    if (!/\b(buy|order|purchase|book|place\s+order)\b/i.test(raw)) return null;
-    if (/\b(how|what|why|when|can\s+i|should|suggest|recommend|cheap|best|compare|recipe|plan|cancel|history|past|previous)\b/i.test(raw)) return null;
-    if (raw.includes("?")) return null;
+    // Never hijack multi-line, bulleted, numbered, or long pasted grocery lists!
+    if (!raw || raw.length > 110 || /[\r\n]/.test(raw) || raw.includes("?")) return null;
+    if (/(^|\s)(\d+[.)]|[-*•])\s+/.test(raw)) return null;
+    if (!/^(?:please\s+|pls\s+|hi\s+|hey\s+|hello\s+|grovia[,!\s]+)*(?:i\s+(?:want|would\s+like|need)\s+to\s+|can\s+you\s+|let\s+me\s+)?(?:place\s+(?:an\s+)?order\s+(?:for|of)|order|buy|purchase|book)\s+/i.test(raw)) {
+        return null;
+    }
+    if (/\b(how|what|why|when|should|suggest|recommend|cheap|best|compare|recipe|plan|cancel|history|past|previous|list|check|price|cost|available)\b/i.test(raw)) return null;
 
     const isCod = /\b(pay\s+on\s+delivery|cash\s+on\s+delivery|cod)\b/i.test(raw);
     const cleaned = raw
-        .replace(/^(please|pls|hi|hey|hello|grovia|can you|could you|i want to|i'd like to|i would like to|i need to|let me|need to|want to)\s+/gi, "")
-        .replace(/^(please|pls|i want to|i'd like to|i would like to|i need to|let me)\s+/gi, "")
+        .replace(/^(please|pls|hi|hey|hello|grovia)[,!\s]+/gi, "")
+        .replace(/^(please|pls|i want to|i'd like to|i would like to|i need to|let me|need to|want to|can you|could you)\s+/gi, "")
         .replace(/^(place\s+(an\s+)?order\s+(for|of)|order|buy|purchase|book)\s+/i, "")
         .replace(/\b(via|with|using|by|on)?\s*(pay\s+on\s+delivery|cash\s+on\s+delivery|cod|upi|qr|card|cash)\b/gi, "")
         .replace(/\b(please|pls|now|immediately|from\s+(the\s+)?store|for\s+me)\b/gi, "")
         .trim();
 
-    if (!cleaned || cleaned.length > 140) return null;
+    if (!cleaned || cleaned.length > 100) return null;
 
     const parts = cleaned
         .split(/\s*(?:,|&|\band\b|\+)\s*/i)
         .map(s => s.trim())
         .filter(Boolean);
-    if (parts.length === 0 || parts.length > 8) return null;
+    if (parts.length === 0 || parts.length > 5) return null;
 
+    const seenIds = new Set();
     const parsedItems = [];
     for (const part of parts) {
-        const m = part.match(/^(\d+(?:\.\d+)?)\s*(?:x|×|kg|kgs|g|gm|gms|l|ltr|litre|liter|ml|pack|packs|packet|packets|bar|bars|box|boxes|bottle|bottles|can|cans|dozen|piece|pieces|pc|pcs)?\s*(?:of\s+)?(.+)$/i);
-        const qty = m ? Math.max(0.25, Math.min(50, Number(m[1]) || 1)) : 1;
-        const name = (m ? m[2] : part).replace(/[.!]+$/, "").trim();
+        // Distinguish count units ("2 packs", "3×") from pack-size weights ("500g", "200ml" -> 1 pack!)
+        const weightPackMatch = part.match(/^\d+(?:\.\d+)?\s*(?:g|gm|gms|gram|grams|ml)\s+(?:of\s+)?(.+)$/i);
+        let qty = 1;
+        let name = part;
+
+        if (weightPackMatch) {
+            qty = 1;
+            name = weightPackMatch[1];
+        } else {
+            const countMatch = part.match(/^(\d+)\s*(?:x|×|kg|kgs|l|ltr|litre|liter|pack|packs|packet|packets|bar|bars|box|boxes|bottle|bottles|can|cans|dozen|piece|pieces|pc|pcs)?\s*(?:of\s+)?(.+)$/i);
+            if (countMatch) {
+                qty = normalizeRequestedQty(countMatch[1]);
+                name = countMatch[2];
+            }
+        }
+
+        name = name.replace(/[.!]+$/, "").trim();
         if (!name || name.length < 2) return null;
+
         const prod = await findBestCatalogProduct(name);
-        if (!prod || !prod.isAvailable || (prod.price === null || prod.price <= 0)) return null;
-        if (prod.stock !== null && prod.stock !== undefined && prod.stock <= 0) return null;
+        if (!prod || !isProductInStock(prod) || !isProductPriced(prod)) return null;
+        if (seenIds.has(prod.id)) return null; // Let the AI handle duplicates thoughtfully
+        seenIds.add(prod.id);
         parsedItems.push({ name: prod.name, qty });
     }
 
@@ -1989,7 +2285,8 @@ app.post(["/chat", "/api/chat"], async (req, res) => {
             message,
             history = [],
             mode = "Auto",
-            language = "Auto"
+            language = "Auto",
+            cart = []
         } = req.body || {};
 
         const userText = String(message || "").trim();
@@ -2024,6 +2321,12 @@ app.post(["/chat", "/api/chat"], async (req, res) => {
             }
         }
 
+        // Ultra-fast deterministic price/availability check when a user pastes a multi-line grocery list (zero auto-ordering & zero wrong matches!)
+        const pastedListResult = await tryInstantListPriceCheck(userText);
+        if (pastedListResult) {
+            return res.json(pastedListResult);
+        }
+
         // Ultra-fast zero-LLM instant checkout for clear direct buy/order messages (e.g. "I want to buy 2 Lays Magic Masala and 1 Maggi")
         const instantOrder = await tryInstantBuyOrder(userText);
         if (instantOrder) {
@@ -2043,7 +2346,8 @@ app.post(["/chat", "/api/chat"], async (req, res) => {
             userText,
             validHistory,
             selectedMode,
-            selectedLang: language
+            selectedLang: language,
+            cartItems: Array.isArray(cart) ? cart : []
         });
 
         await dbWriteQueue;
